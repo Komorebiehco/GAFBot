@@ -30,6 +30,7 @@ const proxySampleSize = document.querySelector('#proxy-sample-size');
 const proxySampleButton = document.querySelector('#proxy-sample-test');
 const proxyClearButton = document.querySelector('#proxy-clear-all');
 let proxyClearing = false;
+let cleanupBusy = false;
 const proxyTestResult = document.querySelector('#proxy-test-result');
 const proxySearch = document.querySelector('#proxy-search');
 const proxyPageInfo = document.querySelector('#proxy-page-info');
@@ -219,9 +220,10 @@ function updateBatchControls(rows = accountRows()) {
     selectAll.disabled = state.batchRunning || visibleIds.length === 0;
   }
   selectedCount.textContent = state.batchRunning ? selectedCount.textContent : `已选 ${state.selected.size}`;
-  batchAction.disabled = state.batchRunning;
-  batchButton.disabled = state.batchRunning || state.selected.size === 0 || !batchAction.value;
+  batchAction.disabled = state.batchRunning || cleanupBusy;
+  batchButton.disabled = state.batchRunning || cleanupBusy || state.selected.size === 0 || !batchAction.value;
   checkAllButton.disabled = state.batchRunning || state.accounts.length === 0;
+  document.querySelectorAll('[data-action="clean-account"]').forEach(button => { button.disabled = cleanupBusy; });
 }
 
 function renderAccounts() {
@@ -253,6 +255,7 @@ function renderAccounts() {
       ${actionButton('open-api', item.id, '打开 API', 'external-link', 'api-link-action')}
       ${actionButton('rotate', item.id, '轮换链接', 'key-round')}
       ${actionButton('note', item.id, item.note ? '编辑备注' : '添加备注', 'notebook-pen', 'note-action')}
+      ${actionButton('clean-account', item.id, '清理账号', 'brush', 'cleanup-action')}
       ${actionButton('delete', item.id, '删除', 'trash-2', 'delete')}
     </td>
   </tr>`).join('');
@@ -493,7 +496,7 @@ function renderToolAccounts() {
     const id = String(item.id);
     return `<label class="tool-account-option"><input class="tool-account-checkbox" type="checkbox" value="${escapeHtml(id)}" ${state.toolSelected.has(id) ? 'checked' : ''}><span><strong>${escapeHtml(item.phone || item.display_phone || id)}${item.premium === true ? ' <em>会员</em>' : ''}</strong><small>${escapeHtml(item.note || id)}</small></span></label>`;
   }).join('') : '<div class="empty-state">暂无可操作账号</div>';
-  document.querySelector('#run-account-tool').disabled = state.toolRunning || state.toolSelected.size === 0;
+  document.querySelector('#run-account-tool').disabled = state.toolRunning || cleanupBusy || state.toolSelected.size === 0;
 }
 
 function renderFileAccounts() {
@@ -902,7 +905,12 @@ async function openCurrentApi(id) {
 async function runBatchOperation() {
   const ids = [...state.selected];
   const action = batchAction.value;
-  if (!ids.length || !action || state.batchRunning) return;
+  if (!ids.length || !action || state.batchRunning || cleanupBusy) return;
+
+  if (action === 'clean-account') {
+    await cleanAccounts(ids);
+    return;
+  }
 
   let commonPayload = {};
   if (action === 'periodic-kick-enable' || action === 'periodic-kick-disable') {
@@ -1148,26 +1156,69 @@ function openToolJobPanel() {
   return panel;
 }
 
+function cleanupConfirmation(ids) {
+  const target = ids.length === 1
+    ? (state.accounts.find(item => String(item.id) === ids[0])?.phone || ids[0])
+    : `选中的 ${ids.length} 个账号`;
+  return `将清理 ${target}：退出所有频道和群组，删除全部联系人，以及全部聊天（含归档和收藏夹）。聊天记录仅从当前账号删除，不撤回对方的记录。此操作无法在面板恢复。Session、2FA、Passkey 和账号库记录保留；自己创建且无法退出的群或频道会报告失败，不会解散。是否继续？`;
+}
+
+async function cleanAccounts(ids) {
+  if (cleanupBusy || state.batchRunning || state.toolRunning) return notify('请等待当前账号任务完成', true);
+  if (!ids.length || ids.length > 100) return notify('请选择 1 到 100 个账号', true);
+  cleanupBusy = true;
+  updateBatchControls();
+  renderToolAccounts();
+  try {
+    if (!await confirmAction('清理账号', cleanupConfirmation(ids))) return;
+    const created = await api('/api/tools/account-jobs', {
+      method: 'POST',
+      body: JSON.stringify({tool: 'clean', account_ids: ids, options: {clean_type: 'account_data', confirmed: true}})
+    });
+    const job = await pollToolJob(created.job_id, 1800);
+    const result = job.result || {};
+    notify(job.status === 'failed' ? (job.error || '清理账号中断，请查看任务结果') : `清理账号结束：全部完成 ${result.succeeded || 0}，未全部完成 ${result.failed || 0}`, job.status === 'failed' || (result.failed || 0) > 0);
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    cleanupBusy = false;
+    updateBatchControls();
+    renderToolAccounts();
+  }
+}
+
+function cleanupResultDetails(item) {
+  const detail = item.detail;
+  if (detail?.scope !== 'account_data') return '';
+  const errors = detail.errors || [];
+  return errors.length ? `<details class="cleanup-errors" open><summary>未完成项目（${errors.length}）</summary><ul>${errors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul></details>` : '';
+}
+
 function renderToolJob(job) {
   openToolJobPanel();
   const workspaceMode = state.view === 'accounts';
   const stateBadge = document.querySelector(workspaceMode ? '#workspace-job-state' : '#tool-job-state');
   const status = job.status || 'processing';
   const labels = {processing: '处理中', complete: '已完成', failed: '失败'};
-  stateBadge.textContent = labels[status] || status;
-  stateBadge.className = `badge ${status === 'complete' ? 'ok' : status === 'failed' ? 'fail' : 'pending'}`;
   const result = job.result || {};
+  const incomplete = Number(result.failed || 0) > 0;
+  stateBadge.textContent = status === 'complete' && incomplete ? '有未完成项目' : (labels[status] || status);
+  stateBadge.className = `badge ${status === 'failed' || incomplete ? 'fail' : status === 'complete' ? 'ok' : 'pending'}`;
   const rows = result.results || [];
   const progress = job.progress || {};
-  const summary = status === 'processing'
+  let summary = status === 'processing'
     ? `进度 ${progress.completed || 0}/${progress.total || result.total || 0}`
     : `成功 ${result.succeeded || 0}，失败 ${result.failed || 0}`;
+  if (status === 'processing' && progress.cleanup) {
+    const current = progress.cleanup;
+    summary += `；${current.account_id}：${current.stage}（${current.completed}/${current.total}）`;
+  }
   const download = job.artifact?.download_url
     ? `<a class="btn primary command-button" href="${escapeHtml(job.artifact.download_url)}"><i data-lucide="download"></i><span>下载 ${escapeHtml(job.artifact.filename || '结果')}</span></a>`
     : '';
   document.querySelector(workspaceMode ? '#workspace-job-body' : '#tool-job-body').innerHTML = `<div class="tool-job-summary"><strong>${escapeHtml(summary)}</strong>${download}</div>
     ${job.error ? `<div class="tool-job-error">${escapeHtml(job.error)}</div>` : ''}
-    <div class="tool-result-list">${rows.map(item => `<div class="tool-result-row ${item.ok ? 'success' : 'failed'}"><span>${escapeHtml(item.label || item.account_id || '任务')}</span><strong>${item.ok ? '成功' : '失败'}</strong><small>${escapeHtml(item.message || '')}</small>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">打开 API</a>` : ''}</div>`).join('')}</div>`;
+    <div class="tool-result-list">${rows.map(item => `<div class="tool-result-row ${item.ok ? 'success' : 'failed'}"><span>${escapeHtml(item.label || item.account_id || '任务')}</span><strong>${item.ok ? '成功' : '未完成'}</strong><small>${escapeHtml(item.message || '')}</small>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">打开 API</a>` : ''}${cleanupResultDetails(item)}</div>`).join('')}</div>`;
   refreshIcons();
 }
 
@@ -1374,10 +1425,14 @@ async function runExistingAccountTool(tool, accountIds) {
 }
 
 async function runAccountTool() {
-  if (state.toolRunning) return;
+  if (state.toolRunning || cleanupBusy) return;
   const tool = document.querySelector('#account-tool').value;
   const accountIds = [...state.toolSelected];
   if (!accountIds.length) return notify('请选择账号', true);
+  if (tool === 'clean' && document.querySelector('#clean-type').value === 'account_data') {
+    await cleanAccounts(accountIds);
+    return;
+  }
   state.toolRunning = true;
   renderToolAccounts();
   try {
@@ -1533,6 +1588,7 @@ tbody.addEventListener('click', async event => {
       const job = await pollToolJob(created.job_id);
       notify(job.status === 'complete' ? 'Session/JSON 已准备好，请在任务结果中下载' : (job.error || 'Session/JSON 导出失败'), job.status !== 'complete');
     }
+    if (action === 'clean-account') await cleanAccounts([id]);
     if (action === 'open-api') {
       await openCurrentApi(id);
       notify('API 页面已在新窗口打开');

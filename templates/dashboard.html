@@ -123,7 +123,7 @@
               <label><span>个人头像</span><select id="privacy-profile-photo"><option value="everyone">所有人</option><option value="contacts">联系人</option><option value="nobody">没有人</option></select></label>
             </div>
             <div id="tool-clean-options" class="tool-option-fields" hidden>
-              <label><span>清理内容</span><select id="clean-type"><option value="chats">所有对话</option><option value="contacts">所有联系人</option><option value="passkeys">所有 Passkey</option><option value="all">全部清理</option></select></label>
+              <label><span>清理内容</span><select id="clean-type"><option value="account_data">退群退频道、删除联系人和全部聊天</option><option value="chats">所有对话</option><option value="contacts">所有联系人</option><option value="passkeys">所有 Passkey</option><option value="all">全部清理（含 Passkey）</option></select></label>
             </div>
             <button id="run-account-tool" class="btn primary command-button" type="button"><i data-lucide="play"></i><span>执行账号任务</span></button>
           </div>
@@ -212,6 +212,7 @@
               <option value="prevent-recovery">防找回</option>
               <option value="okpay">查询 OKPay 余额</option>
               <option value="export-material">导出 Session/JSON</option>
+              <option value="clean-account">清理账号</option>
             </select>
           </label>
           <button id="run-batch" class="btn primary command-button" type="button" disabled><i data-lucide="play"></i><span>批量执行</span></button>
@@ -267,7 +268,7 @@
         <div id="empty-state" class="empty-state" hidden><strong>暂无数据</strong><span>导入账号后会显示在这里。</span></div>
       </div>
       <section id="workspace-job-panel" class="workspace-job-panel" hidden>
-        <div class="title"><span>导出结果</span><span id="workspace-job-state" class="badge pending">处理中</span></div>
+        <div class="title"><span>任务结果</span><span id="workspace-job-state" class="badge pending">处理中</span></div>
         <div id="workspace-job-body" class="tool-job-body"></div>
       </section>
     </section>

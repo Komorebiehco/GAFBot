@@ -51,6 +51,7 @@ PHONE_LOGIN_PROXY_ATTEMPTS = 3
 
 JOBS = {}
 JOBS_LOCK = threading.Lock()
+ACTIVE_CLEANUP_ACCOUNTS = set()
 LOGIN_CHALLENGES = {}
 LOGIN_CHALLENGES_LOCK = threading.Lock()
 LOGIN_CHALLENGE_TTL_SECONDS = 10 * 60
@@ -171,13 +172,26 @@ def start_account_job(actor, tool, account_ids, options):
         raise ValueError("请选择 1 到 100 个账号")
     if tool in DESTRUCTIVE_ACCOUNT_TOOLS and options.get("confirmed") is not True:
         raise ValueError("请确认高影响操作")
-    job_id = _new_job(actor, "account", tool, len(account_ids))
-    threading.Thread(
-        target=_run_account_job,
-        args=(job_id, str(actor), tool, account_ids, dict(options)),
-        daemon=True,
-        name=f"panel-account-tool-{job_id[:6]}",
-    ).start()
+    if tool == "clean":
+        if options.get("clean_type", "all") not in {"account_data", "chats", "contacts", "passkeys", "all"}:
+            raise ValueError("清理类型无效")
+        with JOBS_LOCK:
+            if ACTIVE_CLEANUP_ACCOUNTS.intersection(account_ids):
+                raise ValueError("所选账号已有清理任务正在运行，请等待完成")
+            ACTIVE_CLEANUP_ACCOUNTS.update(account_ids)
+    try:
+        job_id = _new_job(actor, "account", tool, len(account_ids))
+        threading.Thread(
+            target=_run_account_job,
+            args=(job_id, str(actor), tool, account_ids, dict(options)),
+            daemon=True,
+            name=f"panel-account-tool-{job_id[:6]}",
+        ).start()
+    except Exception:
+        if tool == "clean":
+            with JOBS_LOCK:
+                ACTIVE_CLEANUP_ACCOUNTS.difference_update(account_ids)
+        raise
     store.audit(actor, "panel.tool.start", tool, {"kind": "account", "count": len(account_ids)})
     return job_id
 
@@ -1100,7 +1114,54 @@ def _api_credentials(config):
     )
 
 
-async def _clean_account(session_path, config, clean_type):
+async def _clean_account_data_session(session_path, config, progress=None):
+    from opentele.api import API
+    from opentele.tl import TelegramClient
+    from account_cleanup import clean_account_data
+
+    api_id, api_hash = _api_credentials(config)
+    official_api = API.TelegramDesktop.Generate()
+    official_api.api_id = api_id
+    official_api.api_hash = api_hash
+    for key in ("device_model", "app_version", "system_lang_code", "system_version", "lang_pack"):
+        if config.get(key):
+            setattr(official_api, key, config[key])
+    candidates = _login_proxy_candidates()
+    for index, proxy in enumerate(candidates):
+        client = TelegramClient(
+            session_path, api=official_api, proxy=proxy, receive_updates=False,
+            timeout=10, connection_retries=1, request_retries=0, flood_sleep_threshold=0,
+        )
+        try:
+            try:
+                await asyncio.wait_for(client.connect(), timeout=15)
+                authorized = await asyncio.wait_for(client.is_user_authorized(), timeout=10)
+            except Exception as exc:
+                if not _is_login_connection_error(exc):
+                    raise
+                if index + 1 == len(candidates):
+                    return False, f"连接 Telegram 失败，已尝试 {len(candidates)} 条连接路径，未执行清理", {}
+                continue
+            if not authorized:
+                return False, "Session 无效，未执行清理", {}
+            result = await clean_account_data(client, progress=progress)
+            message = (
+                f"退出频道 {result['channels_left']}，退出群组 {result['groups_left']}，"
+                f"清除聊天 {result['chats_deleted']}，删除联系人 {result['contacts_deleted']}"
+            )
+            if result["errors"]:
+                message += f"；异常 {len(result['errors'])} 项"
+            return not result["errors"], message, result
+        finally:
+            try:
+                await asyncio.wait_for(client.disconnect(), timeout=10)
+            except Exception:
+                pass
+
+
+async def _clean_account(session_path, config, clean_type, progress=None):
+    if clean_type == "account_data":
+        return await _clean_account_data_session(session_path, config, progress=progress)
     import qingli
 
     if clean_type not in {"chats", "contacts", "passkeys", "all"}:
@@ -1144,7 +1205,7 @@ async def _clean_account(session_path, config, clean_type):
         await client.disconnect()
 
 
-async def _run_account_tool(tool, account_id, options, artifact_dir):
+async def _run_account_tool(tool, account_id, options, artifact_dir, progress=None):
     with store.materialize_account(account_id) as (row, session_path, json_path):
         if tool == "export_material":
             stem = _safe_account_stem(account_id)
@@ -1177,7 +1238,7 @@ async def _run_account_tool(tool, account_id, options, artifact_dir):
             result = await check_material_capability(session_path, json_path, api_id, api_hash)
             return result.get("status") == "success", result.get("message") or "筛料检查完成", result
         if tool == "clean":
-            return await _clean_account(session_path, config, str(options.get("clean_type") or "all"))
+            return await _clean_account(session_path, config, str(options.get("clean_type") or "all"), progress=progress)
         if tool == "destroy":
             from xiaohui import destroy_session
 
@@ -1232,9 +1293,16 @@ def _run_account_job(job_id, actor, tool, account_ids, options):
             artifact_dir.mkdir()
             for account_id in account_ids:
                 try:
-                    ok, message, detail = asyncio.run(
-                        _run_account_tool(tool, account_id, options, artifact_dir)
-                    )
+                    if tool == "clean":
+                        def report_cleanup(summary):
+                            with JOBS_LOCK:
+                                job = JOBS.get(job_id)
+                                if job:
+                                    job["progress"]["cleanup"] = dict(summary, account_id=account_id)
+                        operation = _run_account_tool(tool, account_id, options, artifact_dir, progress=report_cleanup)
+                    else:
+                        operation = _run_account_tool(tool, account_id, options, artifact_dir)
+                    ok, message, detail = asyncio.run(operation)
                     safe_detail = {
                         key: value
                         for key, value in (detail or {}).items()
@@ -1270,6 +1338,10 @@ def _run_account_job(job_id, actor, tool, account_ids, options):
         _update_job(job_id, **values)
     except Exception as exc:
         _update_job(job_id, status="failed", error=f"任务失败：{type(exc).__name__}")
+    finally:
+        if tool == "clean":
+            with JOBS_LOCK:
+                ACTIVE_CLEANUP_ACCOUNTS.difference_update(account_ids)
 
 
 def _extract_zip(zip_path, target):
