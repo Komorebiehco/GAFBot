@@ -1,8 +1,6 @@
 # GAFBot
 
-GAFBot is a Python Telegram bot and private administration panel, based on [Komorebiehco/GAFBot](https://github.com/Komorebiehco/GAFBot). This fork adds a responsive web dashboard, persistent storage, account and file workflows, and configurable background maintenance.
-
-本项目是基于 GAFBot 的二次开发版本，提供 Telegram Bot 与管理员网页面板，面向自己的或已获授权的 Telegram 账号管理。
+本项目基于上游 [kugua332334554/GAFBot](https://github.com/kugua332334554/GAFBot) 二次开发，提供 Telegram Bot 与可视化管理面板，支持 Supabase 加密持久化、批量账号及号包工具、接码 API 轮换和代理池自动检测清理，面向自己的或已获授权的 Telegram 账号管理。
 
 ## 功能
 
@@ -51,6 +49,6 @@ python start.py
 
 ## 上游与许可证
 
-- 上游项目：[Komorebiehco/GAFBot](https://github.com/Komorebiehco/GAFBot)
+- 上游项目：[kugua332334554/GAFBot](https://github.com/kugua332334554/GAFBot)
 - 本项目沿用上游仓库中的 MIT License；新增组件的各自许可证见对应文件。
 - 本分支的新增管理面板、Supabase 适配、自动维护与部署配置属于本二开版本。
