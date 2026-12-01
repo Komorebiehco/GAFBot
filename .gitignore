@@ -1,6 +1,8 @@
 .env
 .env.local
+.env.*.local
 .venv/
+runtime_*/
 __pycache__/
 *.py[cod]
 downloads/
@@ -8,6 +10,13 @@ sessions/
 acd/
 users.json
 orders.json
+proxy.txt
+.proxy.txt.*
+api.json
+accounts_state.json
+*.enc
+*.sqlite3
+*.db
 *.session
 *.session-journal
 *.bak

@@ -13,7 +13,7 @@ services:
       data=urllib.request.urlopen(req, timeout=60).read();
       assert hashlib.sha256(data).hexdigest() == os.environ['RELEASE_SHA256'];
       zipfile.ZipFile(io.BytesIO(data)).extractall('.')" &&
-      pip install -r requirements-render.txt
+      python deploy_bootstrap.py
     startCommand: python start.py
     healthCheckPath: /healthz
     autoDeploy: false
