@@ -174,7 +174,7 @@ class SupabaseStore:
     def _token_hash(token):
         return hashlib.sha256(token.encode()).hexdigest()
 
-    def _storage_request(self, method, object_path, data=None):
+    def _storage_request(self, method, object_path, data=None, allow_missing=False):
         self.require_configured()
         headers = {
             "apikey": self.key,
@@ -191,6 +191,18 @@ class SupabaseStore:
             timeout=30,
         )
         if not response.ok:
+            if allow_missing and method == "GET" and response.status_code in (400, 404):
+                try:
+                    error = response.json()
+                except ValueError:
+                    error = {}
+                if isinstance(error, dict) and (
+                    error.get("code") == "NoSuchKey"
+                    or error.get("error") == "NoSuchKey"
+                    or (str(error.get("statusCode")) == "404"
+                        and error.get("message") == "Object not found")
+                ):
+                    return None
             raise StoreError(f"Supabase storage request failed ({response.status_code})")
         return response.content
 

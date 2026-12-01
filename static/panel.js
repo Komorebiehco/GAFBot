@@ -1,5 +1,13 @@
 const state = {view: 'overview', accounts: [], users: [], audit: [], proxies: {items: [], summary: {}}, proxyTestResult: null, proxyTesting: false, stats: {}, capabilities: {}, status: 'all', query: '', proxyQuery: '', proxyPage: 1, selected: new Set(), toolSelected: new Set(), fileSelected: new Set(), batchRunning: false, toolRunning: false, phoneLoginJobId: null, phoneLoginJob: null, phoneLoginStatus: '', phoneLoginBusy: false, phoneBatchBusy: false};
 const csrf = document.body.dataset.csrf;
+state.accountGroups = {revision: '0', groups: [], assignments: {}};
+state.groupFilter = 'all';
+state.groupsReady = false;
+let groupBusy = false;
+let groupAssignment = null;
+const groupDialog = document.querySelector('#account-groups-dialog');
+const assignGroupDialog = document.querySelector('#assign-account-group-dialog');
+const groupFilter = document.querySelector('#account-group-filter');
 const tbody = document.querySelector('#table-body');
 const thead = document.querySelector('#table-head');
 const empty = document.querySelector('#empty-state');
@@ -202,10 +210,92 @@ function accountRows() {
   const query = state.query.toLowerCase();
   return state.accounts.filter(item => {
     const operationText = Object.values(item.operations || {}).map(value => `${value.status || ''} ${value.message || ''}`).join(' ');
-    const matchesQuery = !query || [item.id, item.phone, item.display_phone, item.note, item.premium === true ? 'premium 会员' : '', countryOf(item.phone || item.display_phone), item.status, item.proxy_label, item.status_message, operationText].some(value => String(value || '').toLowerCase().includes(query));
+    const matchesQuery = !query || [item.id, item.phone, item.display_phone, item.note, accountGroupName(item.id), item.premium === true ? 'premium 会员' : '', countryOf(item.phone || item.display_phone), item.status, item.proxy_label, item.status_message, operationText].some(value => String(value || '').toLowerCase().includes(query));
     const matchesStatus = state.status === 'all' || (state.status === 'alive' ? item.status === 'alive' : item.status !== 'alive');
-    return matchesQuery && matchesStatus;
+    const matchesGroup = state.groupFilter === 'all' || accountGroupId(item.id) === state.groupFilter;
+    return matchesQuery && matchesStatus && matchesGroup;
   });
+}
+
+function accountGroupId(id) {
+  const assigned = state.accountGroups.assignments[String(id)] || '';
+  return state.accountGroups.groups.some(group => group.id === assigned) ? assigned : '';
+}
+
+function accountGroupName(id) {
+  if (!state.groupsReady) return '分组暂不可用';
+  return state.accountGroups.groups.find(group => group.id === accountGroupId(id))?.name || '未分组';
+}
+
+function groupOptions(selected = '') {
+  return [{id: '', name: '未分组'}, ...state.accountGroups.groups].map(group =>
+    `<option value="${escapeHtml(group.id)}" ${group.id === selected ? 'selected' : ''}>${escapeHtml(group.name)}</option>`
+  ).join('');
+}
+
+function renderGroupControls() {
+  const counts = new Map([['', 0], ...state.accountGroups.groups.map(group => [group.id, 0])]);
+  state.accounts.forEach(item => {const id = accountGroupId(item.id); counts.set(id, counts.get(id) + 1);});
+  if (state.groupFilter !== 'all' && !counts.has(state.groupFilter)) state.groupFilter = 'all';
+  groupFilter.innerHTML = `<option value="all">全部账号 (${state.accounts.length})</option>` +
+    [{id: '', name: '未分组'}, ...state.accountGroups.groups].map(group =>
+      `<option value="${escapeHtml(group.id)}">${escapeHtml(group.name)} (${counts.get(group.id)})</option>`
+    ).join('');
+  groupFilter.value = state.groupFilter;
+  groupFilter.disabled = !state.groupsReady || groupBusy;
+  document.querySelector('#manage-account-groups').disabled = !state.groupsReady || groupBusy;
+  document.querySelector('#account-group-count').textContent = `当前 ${accountRows().length} / 总计 ${state.accounts.length}`;
+}
+
+function renderGroupManager() {
+  document.querySelector('#account-groups-list').innerHTML = state.accountGroups.groups.length ? state.accountGroups.groups.map(group => {
+    const count = state.accounts.filter(item => accountGroupId(item.id) === group.id).length;
+    return `<div class="group-editor" data-group-id="${escapeHtml(group.id)}">
+      <label class="sr-only" for="group-name-${escapeHtml(group.id)}">分组名称</label>
+      <input id="group-name-${escapeHtml(group.id)}" value="${escapeHtml(group.name)}" maxlength="40" aria-label="分组名称 ${escapeHtml(group.name)}">
+      <span class="group-member-count">${count} 个账号</span>
+      <button class="btn ghost icon-button" data-group-action="rename" type="button" title="保存名称" aria-label="保存名称"><i data-lucide="check"></i></button>
+      <button class="btn danger icon-button" data-group-action="delete" type="button" title="删除分组" aria-label="删除分组"><i data-lucide="trash-2"></i></button>
+    </div>`;
+  }).join('') : '<div class="empty-state">暂无分组</div>';
+  refreshIcons();
+}
+
+function setGroupBusy(busy) {
+  groupBusy = busy;
+  document.querySelectorAll('#account-groups-dialog input, #account-groups-dialog button, #assign-account-group-dialog button, #assign-account-group-dialog select, .account-group-button').forEach(element => {element.disabled = busy;});
+  renderGroupControls();
+  updateBatchControls();
+}
+
+async function saveGroupChange(action, payload, revision = state.accountGroups.revision) {
+  if (groupBusy || !state.groupsReady) return false;
+  setGroupBusy(true);
+  try {
+    const result = await api(`/api/account-groups/${action}`, {method: 'POST', body: JSON.stringify({...payload, revision})});
+    state.accountGroups = result;
+    if (action === 'assign') state.selected.clear();
+    if (state.view === 'accounts') renderAccounts();
+    if (groupDialog.open) renderGroupManager();
+    notify(action === 'assign' ? '账号分组已保存' : '分组已保存');
+    return true;
+  } catch (error) {
+    notify(error.message, true);
+    return false;
+  } finally {
+    setGroupBusy(false);
+  }
+}
+
+async function openGroupAssignment(ids) {
+  if (groupBusy || !state.groupsReady || !ids.length) return;
+  if (ids.length > 500) {notify('每次最多移动 500 个账号', true); return;}
+  groupAssignment = {ids: [...ids], revision: state.accountGroups.revision};
+  const current = new Set(ids.map(accountGroupId));
+  document.querySelector('#assign-account-group').innerHTML = groupOptions(current.size === 1 ? [...current][0] : '');
+  const item = state.accounts.find(account => String(account.id) === ids[0]);
+  document.querySelector('#assign-account-group-summary').textContent = ids.length === 1 ? (item?.phone || item?.display_phone || ids[0]) : `已选择 ${ids.length} 个账号`;
+  assignGroupDialog.showModal();
 }
 
 function updateBatchControls(rows = accountRows()) {
@@ -220,18 +310,19 @@ function updateBatchControls(rows = accountRows()) {
     selectAll.disabled = state.batchRunning || visibleIds.length === 0;
   }
   selectedCount.textContent = state.batchRunning ? selectedCount.textContent : `已选 ${state.selected.size}`;
-  batchAction.disabled = state.batchRunning || cleanupBusy;
-  batchButton.disabled = state.batchRunning || cleanupBusy || state.selected.size === 0 || !batchAction.value;
+  batchAction.disabled = state.batchRunning || cleanupBusy || groupBusy;
+  batchButton.disabled = state.batchRunning || cleanupBusy || groupBusy || state.selected.size === 0 || !batchAction.value || (batchAction.value === 'set-group' && !state.groupsReady);
   checkAllButton.disabled = state.batchRunning || state.accounts.length === 0;
   document.querySelectorAll('[data-action="clean-account"]').forEach(button => { button.disabled = cleanupBusy; });
 }
 
 function renderAccounts() {
+  renderGroupControls();
   thead.innerHTML = '<tr><th class="selection-col"><input id="select-all" class="account-checkbox" type="checkbox" aria-label="选择当前列表全部账号"></th><th>账号</th><th>国家/地区</th><th>安全状态</th><th>四项完成情况</th><th>OKPay 余额</th><th>代理</th><th>最近检查</th><th>API 到期</th><th class="actions-col">操作</th></tr>';
   const rows = accountRows();
   tbody.innerHTML = rows.map(item => `<tr>
     <td class="selection-cell"><input class="account-checkbox account-select" type="checkbox" data-id="${escapeHtml(item.id)}" aria-label="选择账号 ${escapeHtml(item.phone || item.display_phone)}" ${state.selected.has(String(item.id)) ? 'checked' : ''}></td>
-    <td class="account-cell"><div class="account-main"><strong class="account-phone">${accountPhone(item.phone || item.display_phone)}${item.premium === true ? ' <span class="premium-badge">会员</span>' : ''}</strong><span class="account-note" title="${escapeHtml(item.note || '未备注')}">${escapeHtml(item.note || '未备注')}</span></div><small class="mono">${escapeHtml(item.id)}</small></td>
+    <td class="account-cell"><div class="account-main"><strong class="account-phone">${accountPhone(item.phone || item.display_phone)}${item.premium === true ? ' <span class="premium-badge">会员</span>' : ''}</strong><span class="account-note" title="${escapeHtml(item.note || '未备注')}">${escapeHtml(item.note || '未备注')}</span></div><small class="mono">${escapeHtml(item.id)}</small><button class="account-group-button" data-action="set-group" data-id="${escapeHtml(item.id)}" title="设置分组" ${groupBusy || !state.groupsReady ? 'disabled' : ''}><i data-lucide="folder"></i><span>${escapeHtml(accountGroupName(item.id))}</span><i data-lucide="chevron-down"></i></button></td>
     <td class="country-cell"><strong>${escapeHtml(countryOf(item.phone || item.display_phone))}</strong><small>${dialOf(item.phone || item.display_phone) ? '+' + escapeHtml(dialOf(item.phone || item.display_phone).code) : '—'}</small></td>
     <td>${statusBadge(item.status, item.status_message)}</td>
     <td><div class="operation-grid">
@@ -577,6 +668,7 @@ function render() {
   const audit = state.view === 'audit';
   const capabilities = state.view === 'capabilities';
   document.querySelector('#account-tools').hidden = !accounts;
+  document.querySelector('#account-group-bar').hidden = !accounts;
   document.querySelector('#heading-actions').hidden = !accounts;
   tableWrap.hidden = proxies || audit || capabilities;
   proxySummary.hidden = !proxies;
@@ -596,6 +688,7 @@ let viewRequest = 0;
 async function load() {
   const request = ++viewRequest;
   const view = state.view;
+  if (view === 'accounts') {state.groupsReady = false; renderGroupControls();}
   if (view === 'overview') {
     setOverviewPhase('loading');
     overviewView.hidden = false;
@@ -616,6 +709,18 @@ async function load() {
       const accounts = await api('/api/accounts');
       if (request !== viewRequest) return;
       state.accounts = accounts.items;
+    } else if (state.view === 'accounts') {
+      const [accounts, groups] = await Promise.allSettled([api('/api/accounts'), api('/api/account-groups')]);
+      if (request !== viewRequest) return;
+      if (accounts.status !== 'fulfilled') throw accounts.reason;
+      state.accounts = accounts.value.items;
+      if (groups.status === 'fulfilled') {
+        state.accountGroups = groups.value;
+        state.groupsReady = true;
+      } else {
+        state.groupFilter = 'all';
+        notify(groups.reason.message || '分组读取失败，请刷新后重试', true);
+      }
     } else if (state.view === 'capabilities') {
       const result = await api('/api/capabilities');
       if (request !== viewRequest) return;
@@ -906,6 +1011,11 @@ async function runBatchOperation() {
   const ids = [...state.selected];
   const action = batchAction.value;
   if (!ids.length || !action || state.batchRunning || cleanupBusy) return;
+
+  if (action === 'set-group') {
+    await openGroupAssignment(ids);
+    return;
+  }
 
   if (action === 'clean-account') {
     await cleanAccounts(ids);
@@ -1547,6 +1657,7 @@ tbody.addEventListener('click', async event => {
   button.disabled = true;
   let reloadAfter = false;
   try {
+    if (action === 'set-group') await openGroupAssignment([id]);
     if (action === 'check') {
       reloadAfter = true;
       await executeAccountAction(action, id);
@@ -1699,6 +1810,49 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
   document.querySelectorAll('.tab').forEach(item => item.classList.toggle('active', item === button));
   load();
 }));
+groupFilter.addEventListener('change', () => {
+  state.groupFilter = groupFilter.value;
+  state.selected.clear();
+  renderAccounts();
+});
+document.querySelector('#manage-account-groups').addEventListener('click', async () => {
+  if (groupBusy) return;
+  try {
+    state.accountGroups = await api('/api/account-groups');
+    renderAccounts();
+    renderGroupManager();
+    groupDialog.showModal();
+  } catch (error) {notify(error.message, true);}
+});
+document.querySelector('#close-account-groups').addEventListener('click', () => groupDialog.close());
+document.querySelector('#create-account-group').addEventListener('submit', async event => {
+  event.preventDefault();
+  const field = document.querySelector('#new-account-group');
+  if (await saveGroupChange('create', {name: field.value})) field.value = '';
+});
+document.querySelector('#account-groups-list').addEventListener('click', async event => {
+  const button = event.target.closest('[data-group-action]');
+  if (!button || groupBusy) return;
+  const row = button.closest('[data-group-id]');
+  const group_id = row.dataset.groupId;
+  const action = button.dataset.groupAction;
+  const revision = state.accountGroups.revision;
+  if (action === 'delete') {
+    const name = state.accountGroups.groups.find(group => group.id === group_id)?.name || '';
+    if (!await confirmAction('删除分组', `删除“${name}”后，组内账号将移至未分组，账号数据会保留。`)) return;
+  }
+  await saveGroupChange(action, {group_id, name: row.querySelector('input').value}, revision);
+});
+document.querySelector('#cancel-assign-account-group').addEventListener('click', () => assignGroupDialog.close());
+document.querySelector('#assign-account-group-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!groupAssignment) return;
+  if (await saveGroupChange('assign', {account_ids: groupAssignment.ids, group_id: document.querySelector('#assign-account-group').value}, groupAssignment.revision)) {
+    groupAssignment = null;
+    assignGroupDialog.close();
+  }
+});
+[groupDialog, assignGroupDialog].forEach(dialog => dialog.addEventListener('cancel', event => {if (groupBusy) event.preventDefault();}));
 document.querySelectorAll('.segment').forEach(button => button.addEventListener('click', () => {
   state.status = button.dataset.status;
   document.querySelectorAll('.segment').forEach(item => item.classList.toggle('active', item === button));

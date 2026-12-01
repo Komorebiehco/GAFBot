@@ -189,6 +189,12 @@
         </div>
       </div>
 
+      <div id="account-group-bar" class="account-group-bar" hidden>
+        <label for="account-group-filter"><i data-lucide="folders" aria-hidden="true"></i><span>分组</span></label>
+        <select id="account-group-filter" disabled><option value="all">全部账号</option></select>
+        <span id="account-group-count" class="muted" aria-live="polite"></span>
+        <button id="manage-account-groups" class="btn ghost command-button" type="button" disabled><i data-lucide="folder-cog"></i><span>管理分组</span></button>
+      </div>
       <div id="account-tools" class="toolbar">
         <div class="toolbar-filters">
           <label class="search-field"><i data-lucide="search" aria-hidden="true"></i><input id="search" type="search" placeholder="搜索号码、地区、账号 ID、备注、状态或代理"></label>
@@ -205,6 +211,7 @@
             <select id="batch-action">
               <option value="">选择批量操作</option>
               <option value="check">检查账号</option>
+              <option value="set-group">移动到分组</option>
               <option value="two-fa">修改 2FA</option>
               <option value="kick">踢其他设备</option>
               <option value="periodic-kick-enable">开启周期踢设备</option>
@@ -275,6 +282,25 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="account-groups-dialog" aria-labelledby="account-groups-title">
+    <div class="group-dialog-body">
+      <div class="group-dialog-heading"><h2 id="account-groups-title">管理分组</h2><button id="close-account-groups" class="btn ghost icon-button" type="button" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div>
+      <form id="create-account-group" class="group-create-form">
+        <label class="sr-only" for="new-account-group">新分组名称</label>
+        <input id="new-account-group" maxlength="40" required placeholder="新分组名称" autocomplete="off">
+        <button class="btn primary command-button" type="submit"><i data-lucide="folder-plus"></i><span>创建</span></button>
+      </form>
+      <div id="account-groups-list" class="account-groups-list"></div>
+    </div>
+  </dialog>
+  <dialog id="assign-account-group-dialog" aria-labelledby="assign-account-group-title">
+    <form id="assign-account-group-form">
+      <h2 id="assign-account-group-title">移动到分组</h2>
+      <p id="assign-account-group-summary" class="muted"></p>
+      <div class="dialog-fields"><label for="assign-account-group"><span>目标分组</span><select id="assign-account-group"></select></label></div>
+      <div class="dialog-actions"><button id="cancel-assign-account-group" class="btn ghost" type="button">取消</button><button class="btn primary" type="submit">保存分组</button></div>
+    </form>
+  </dialog>
   <dialog id="confirm-dialog">
     <form method="dialog">
       <div class="dialog-icon">!</div>

@@ -29,6 +29,7 @@ from proxy_pool import (
 )
 from supabase_store import StoreError, store
 from proxy_maintenance import public_check_status
+from account_groups import GroupConflict, load_groups, update_groups
 
 
 app = Flask(__name__)
@@ -124,7 +125,7 @@ def secure_headers(response):
         "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; "
         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
     )
-    if request.path.startswith(("/getcode", "/auth", "/api/proxies", "/api/accounts/login")):
+    if request.path.startswith(("/getcode", "/auth", "/api/proxies", "/api/accounts/login", "/api/account-groups")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -214,6 +215,26 @@ def dashboard():
 @login_required
 def accounts_api():
     return jsonify(items=store.list_accounts())
+
+
+@app.get("/api/account-groups")
+@login_required
+def account_groups_api():
+    return jsonify(load_groups(store))
+
+
+@app.post("/api/account-groups/<action>")
+@login_required
+def update_account_groups_api(action):
+    invalid = require_csrf()
+    if invalid:
+        return invalid
+    try:
+        return jsonify(update_groups(store, action, request.get_json(silent=True), current_admin()))
+    except GroupConflict as exc:
+        return jsonify(error=str(exc)), 409
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
 
 
 @app.patch("/api/accounts/<account_id>/note")
