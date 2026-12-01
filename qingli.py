@@ -9,6 +9,7 @@ import random
 import struct
 import re
 import traceback
+import ast
 import sqlite3
 from datetime import datetime
 from telethon import TelegramClient as TelethonClient
@@ -27,7 +28,10 @@ from telethon.tl.functions.contacts import BlockRequest
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-CLEAN_ACCOUNT_BACK = os.getenv("CLEAN_ACCOUNT_BACK", "").replace('\\n', '\n')
+CLEAN_ACCOUNT_BACK = (
+    os.getenv("CLEAN_ACCOUNT_BACK")
+    or "<b>清理账号</b>\n\n请选择需要执行的清理操作。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
@@ -154,7 +158,9 @@ async def delete_passkeys_for_client(client):
         except Exception as e:
             err_msg = str(e)
             if "Remaining bytes:" in err_msg:
-                raw_data = eval(err_msg.split("Remaining bytes: ")[1])
+                raw_data = ast.literal_eval(err_msg.split("Remaining bytes: ", 1)[1])
+                if not isinstance(raw_data, bytes):
+                    raise ValueError("Unexpected passkey payload")
                 passkeys = parse_raw_passkeys(raw_data)
                 logger.info(f"通过原始解析获取到 {len(passkeys)} 个Passkey")
                 for pk in passkeys:
@@ -296,7 +302,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     try:
         tdesk = TDesktop(tdata_dir)
         if not tdesk.isLoaded():

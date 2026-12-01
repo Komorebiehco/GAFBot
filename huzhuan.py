@@ -20,11 +20,14 @@ from telegram.ext import ContextTypes
 
 logger = logging.getLogger(__name__)
 
-FORMAT_CONVERT_BACK = os.getenv("FORMAT_CONVERT_BACK", "").replace('\\n', '\n')
+FORMAT_CONVERT_BACK = (
+    os.getenv("FORMAT_CONVERT_BACK")
+    or "<b>格式互转</b>\n\n请选择 Session 转 Tdata 或 Tdata 转 Session。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
 API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+API_HASH = os.environ["TELEGRAM_APP_HASH"]
 
 user_convert_states = {}
 
@@ -153,7 +156,7 @@ def get_total_size(path):
     return total
 
 def read_2fa_from_folder(folder_path: str) -> Optional[str]:
-    allowed_names = {'2fa', 'twofa', 'password'}
+    allowed_names = {'2fa', 'twofa', 'two_fa', 'password'}
     
     for file in os.listdir(folder_path):
         name, ext = os.path.splitext(file)

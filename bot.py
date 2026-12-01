@@ -52,6 +52,14 @@ from passkey import (
     user_passkey_states, PASSKEY_BACK
 )
 from shaireg import handle_regtime_document
+from batch_bot import (
+    auto_retry_job,
+    cmd_batchstatus,
+    cmd_kickall,
+    handle_batch_2fa_input,
+    handle_batch_import_document,
+    show_batch_import_menu,
+)
 load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
 RAW_MESSAGE = os.getenv("START_MESSAGE")
@@ -60,17 +68,26 @@ RAW_MESSAGE_UN = os.getenv("START_MESSAGE_UN")
 UN_ACTIVE_MSG = RAW_MESSAGE_UN.replace('\\n', '\n') if RAW_MESSAGE_UN else ""
 JOIN_ID = os.getenv("START_JOIN_USERNAME") 
 ADMIN_ID = os.getenv("ADMIN_ID")
+ADMIN_IDS = {value.strip() for value in (ADMIN_ID or "").split(",") if value.strip().isdigit()}
 OKPAY_ID = os.getenv("OKPAY_ID")
 OKPAY_TOKEN = os.getenv("OKPAY_TOKEN")
 OKPAY_PAYED = os.getenv("OKPAY_PAYED")
 OKPAY_COST = os.getenv("OKPAY_COST")
-MERGE_PACKS_BACK = os.getenv("MERGE_PACKS_BACK", "").replace('\\n', '\n')
+MERGE_PACKS_BACK = (
+    os.getenv("MERGE_PACKS_BACK")
+    or "<b>整合号包</b>\n\n请依次上传需要整合的 ZIP 号包，全部上传后点击确认。"
+).replace('\\n', '\n')
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
-REGTIME_BACK = os.getenv("REGTIME_BACK", "").replace('\\n', '\n')
+REGTIME_BACK = (
+    os.getenv("REGTIME_BACK")
+    or "<b>注册时间</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 if isinstance(ACCOUNT_LOGIN_BACK, str):
     ACCOUNT_LOGIN_BACK = ACCOUNT_LOGIN_BACK.replace('\\n', '\n')
 
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 user_states = {}
@@ -86,7 +103,7 @@ def get_or_create_user(user):
     data = load_all_users()
     user_id_str = str(user.id)
     if user_id_str not in data:
-        default_status = "vip" if not OKPAY_COST else "free"
+        default_status = "vip" if user_id_str in ADMIN_IDS else "free"
         data[user_id_str] = {
             "id": user.id,
             "full_name": user.full_name,
@@ -236,7 +253,11 @@ async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_
         )
 
     elif data == "phone_login":
-        formatted_text = ACCOUNT_LOGIN_BACK.replace('\\n', '\n') if isinstance(ACCOUNT_LOGIN_BACK, str) else "📱 账号登陆功能\n\n输入手机号，发送验证码，返回Session+Json协议包"
+        formatted_text = (
+            ACCOUNT_LOGIN_BACK.replace('\\n', '\n')
+            if isinstance(ACCOUNT_LOGIN_BACK, str) and ACCOUNT_LOGIN_BACK.strip()
+            else "📱 账号登陆功能\n\n输入手机号，发送验证码，返回Session+Json协议包"
+        )
         keyboard = [[create_back_button()]]
         reply_markup = InlineKeyboardMarkup(keyboard)
 
@@ -276,6 +297,9 @@ async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_
 
     elif data == "change_2fa":
         await show_2fa_menu(update, context)
+
+    elif data == "batch_import":
+        await show_batch_import_menu(update, context)
 
     elif data in ["2fa_input_mode", "2fa_auto_mode"]:
         await handle_2fa_mode_selection(update, context)
@@ -366,6 +390,9 @@ async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_
 async def process_handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     text = update.message.text
+    if context.user_data.get("batch_state") == "waiting_2fa":
+        await handle_batch_2fa_input(update, context)
+        return
     if user_id in user_qr_handlers:
         handler = user_qr_handlers[user_id]
         if hasattr(handler, 'waiting_for_2fa') and handler.waiting_for_2fa:
@@ -447,6 +474,10 @@ async def process_handle_message(update: Update, context: ContextTypes.DEFAULT_T
 async def process_handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     state = user_states.get(user_id)
+
+    if context.user_data.get("batch_state") == "waiting_zip":
+        await handle_batch_import_document(update, context)
+        return
 
     if user_states.get(user_id) == "waiting_qr_login":
         await update.message.reply_text(
@@ -655,7 +686,7 @@ async def send_payment_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 async def set_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
-    if user_id != ADMIN_ID:
+    if user_id not in ADMIN_IDS:
         return
 
     if not context.args:
@@ -674,7 +705,7 @@ async def set_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def remove_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
-    if user_id != ADMIN_ID:
+    if user_id not in ADMIN_IDS:
         return
     if not context.args:
         await update.message.reply_text("用法: /unvip 用户ID")
@@ -692,7 +723,7 @@ async def remove_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
-    if user_id != ADMIN_ID:
+    if user_id not in ADMIN_IDS:
         return
     global broadcast_message, broadcast_users
     broadcast_message = None
@@ -703,7 +734,7 @@ async def broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_broadcast_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
-    if user_id != ADMIN_ID or not context.user_data.get("awaiting_broadcast"):
+    if user_id not in ADMIN_IDS or not context.user_data.get("awaiting_broadcast"):
         return
     global broadcast_message, broadcast_users
     broadcast_message = update.message
@@ -802,6 +833,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [btn("销毁会话", "destroy_session", "5879937509579820068"),
              btn("Passkey功能", "passkey_menu", "6008118472066732010")],
             [btn("注册时间", "check_regtime", "5900104897885376843")],
+            [btn("批量导入流水线", "batch_import", "5942826671290715541")],
         ]
         
         for i in range(1, 4):
@@ -835,10 +867,12 @@ if __name__ == '__main__':
     app.add_handler(CommandHandler("vip", set_vip))
     app.add_handler(CommandHandler("unvip", remove_vip))
     app.add_handler(CommandHandler("gb", broadcast))
+    app.add_handler(CommandHandler("kickall", cmd_kickall))
+    app.add_handler(CommandHandler("batchstatus", cmd_batchstatus))
     
     async def text_message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         user_id = str(update.effective_user.id)
-        if user_id == ADMIN_ID and context.user_data.get("awaiting_broadcast"):
+        if user_id in ADMIN_IDS and context.user_data.get("awaiting_broadcast"):
             await handle_broadcast_message(update, context)
         else:
             await handle_message(update, context)
@@ -846,6 +880,11 @@ if __name__ == '__main__':
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, text_message_handler))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.job_queue.run_repeating(periodic_order_cleanup, interval=60, first=10)
+    app.job_queue.run_repeating(
+        auto_retry_job,
+        interval=60,
+        first=60,
+    )
     
     print("Bot 正在运行...")
     app.run_polling()

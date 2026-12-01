@@ -13,6 +13,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 from dotenv import load_dotenv
+from supabase_store import store
+from telegram_config import apply_api_overrides
 from opentele.tl import TelegramClient
 from opentele.api import API
 from opentele.td import TDesktop
@@ -21,7 +23,10 @@ from telethon.errors import SessionPasswordNeededError, FloodWaitError
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-CHANGE_2FA_BACK = os.getenv("CHANGE_2FA_BACK", "").replace('\\n', '\n')
+CHANGE_2FA_BACK = (
+    os.getenv("CHANGE_2FA_BACK")
+    or "<b>修改 2FA</b>\n\n请选择手动输入或自动识别模式。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
@@ -411,7 +416,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     
     try:
         tdesk = TDesktop(tdata_dir)
@@ -610,7 +615,7 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
                            json_config.get('password') or 
                            json_config.get('twofa') or 
                            json_config.get('two_fa'))
-                log_time(f"从 JSON 中提取的旧密码: {json_2fa if json_2fa else 'None'}")
+                log_time(f"从 JSON 中提取到旧密码: {bool(json_2fa)}")
                 result["original_2fa"] = json_2fa
         except Exception as e:
             logger.warning(f"读取 JSON 配置失败 {json_file}: {e}")
@@ -652,19 +657,16 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
             if 'linux' in official_api.device_model.lower():
                 logger.warning(f"多次尝试后仍包含 Linux，强制设为 Desktop")
                 official_api.device_model = "Desktop"
-        official_api.api_id = final_api_id
-        official_api.api_hash = final_api_hash
-        if device_model:
-            official_api.device_model = device_model
-        if app_version:
-            official_api.app_version = app_version
-        if system_lang_code:
-            official_api.system_lang_code = system_lang_code
-        if system_vision:
-            official_api.system_version = system_vision
-        if lang_pack:
-            official_api.lang_pack = lang_pack
-            official_api.lang_code = lang_pack
+        apply_api_overrides(
+            official_api,
+            final_api_id,
+            final_api_hash,
+            device_model=device_model,
+            app_version=app_version,
+            system_lang_code=system_lang_code,
+            system_version=system_vision,
+            lang_pack=lang_pack,
+        )
 
         retry_count = 0
         while retry_count < 2:
@@ -743,7 +745,7 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
             old = result["original_2fa"]
             log_time(f"自动识别模式，旧密码值: {old if old else 'None'}")
             if old:
-                log_time(f"尝试修改2FA: 旧密码={old}, 新密码={new_2fa}")
+                log_time("尝试修改2FA")
                 success, msg = await change_2fa(client, old, new_2fa)
                 if success:
                     result["status"] = "success"
@@ -768,7 +770,7 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
                         result["message"] = msg
                         log_time(f"修改失败: {msg}")
             else:
-                log_time(f"未检测到旧密码，尝试直接设置新2FA: {new_2fa}")
+                log_time("未检测到旧密码，尝试直接设置新2FA")
                 try:
                     await client.edit_2fa(new_password=new_2fa)
                     result["status"] = "success"
@@ -781,7 +783,7 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
                     log_time(f"设置失败: {e}")
         
         else:
-            log_time(f"手动输入模式，使用用户提供的旧密码: {old_2fa if old_2fa else 'None'}")
+            log_time(f"手动输入模式，已提供旧密码: {bool(old_2fa)}")
             if old_2fa:
                 success, msg = await change_2fa(client, old_2fa, new_2fa)
                 if success:
@@ -806,7 +808,7 @@ async def check_session_2fa(session_file, json_file, api_id, api_hash, old_2fa=N
                         result["message"] = msg
                         log_time(f"修改失败: {msg}")
             else:
-                log_time(f"无旧密码，尝试直接设置新2FA: {new_2fa}")
+                log_time("无旧密码，尝试直接设置新2FA")
                 try:
                     await client.edit_2fa(new_password=new_2fa)
                     result["status"] = "success"
@@ -1043,6 +1045,7 @@ async def _process_2fa_internal(update, context, zip_path, user_id, api_id, api_
         failed_count = 0
         
         results = []
+        store.operation_start("two_fa", len(accounts))
         
         for i, (phone, session_file, json_file, tdata_dir) in enumerate(accounts, 1):
             if i % 3 == 0 or i == len(accounts):
@@ -1075,6 +1078,9 @@ async def _process_2fa_internal(update, context, zip_path, user_id, api_id, api_
             else:
                 target_dir = failed_dir
                 failed_count += 1
+            store.operation_complete(
+                "two_fa", result["status"] in ("success", "reset_success")
+            )
             
             account_folder = os.path.join(target_dir, phone)
             os.makedirs(account_folder, exist_ok=True)

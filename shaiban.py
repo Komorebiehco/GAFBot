@@ -14,7 +14,10 @@ from telegram.ext import ContextTypes
 
 logger = logging.getLogger(__name__)
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
-CHECK_BAN_BACK = os.getenv("CHECK_BAN_BACK", "").replace('\\n', '\n')
+CHECK_BAN_BACK = (
+    os.getenv("CHECK_BAN_BACK")
+    or "<b>号码筛 BAN</b>\n\n请上传包含待检测账号的 ZIP 号包。"
+).replace('\\n', '\n')
 MAX_PHONES = 100
 
 _proxy_list = None

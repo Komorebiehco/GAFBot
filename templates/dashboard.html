@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GAFBot 管理面板</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
+</head>
+<body class="panel-body" data-csrf="{{ csrf_token }}">
+  <header class="header">
+    <a class="brand" href="/" aria-label="GAFBot 管理面板">
+      <span class="logo" aria-hidden="true"><i data-lucide="bot"></i></span>
+      <strong>GAFBot</strong><span class="brand-area">管理面板</span>
+    </a>
+    <nav class="nav tabs" aria-label="管理面板视图">
+      <button id="nav-overview" class="tab active" data-view="overview">总览</button>
+      <button id="nav-accounts" class="tab" data-view="accounts">账号</button>
+      <button id="nav-tools" class="tab" data-view="tools">Telegram 工具</button>
+      <button id="nav-capabilities" class="tab" data-view="capabilities">功能</button>
+      <button id="nav-proxies" class="tab" data-view="proxies">代理</button>
+      <button id="nav-audit" class="tab" data-view="audit">日志</button>
+      <button id="nav-users" class="tab" data-view="users">Bot 用户</button>
+    </nav>
+    <div class="header-right">
+      <span class="time" id="clock"></span>
+      <span class="admin-name"><i class="admin-dot"></i>{{ admin_id }}</span>
+      <button id="logout" class="logout" type="button" title="退出登录" aria-label="退出登录"><i data-lucide="log-out"></i></button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="overview-view" class="panel-view" aria-labelledby="overview-title">
+      <div class="view-heading">
+        <div><h1 id="overview-title">工作台总览</h1><p>账号状态与操作完成情况</p></div>
+        <div class="sync-controls">
+          <span id="overview-sync" class="sync-pill" data-phase="idle" role="status" aria-live="polite" aria-atomic="true">
+            <svg class="sync-symbol" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle class="idle" cx="10" cy="10" r="3"/><circle class="loading" cx="10" cy="10" r="7"/><path class="ready" d="m4 10 4 4 8-8" pathLength="1"/><path class="error" d="m6 6 8 8m0-8-8 8"/></svg>
+            <span class="sync-text">待同步</span>
+          </span>
+          <button id="refresh" class="btn ghost icon-button" type="button" title="刷新总览" aria-label="刷新总览"><i data-lucide="refresh-cw"></i></button>
+        </div>
+      </div>
+      <div id="summary" class="cards" aria-label="账号概览">
+        {% for key, label, icon, caption in [('accounts','账号总数','layers','当前持久化账号'), ('two-fa','2FA 完成','key-round',''), ('kick','踢设备成功','monitor-check',''), ('recovery','防找回完成','shield-check',''), ('api','转 API 完成','braces',''), ('proxy','代理池','network','当前有效节点')] %}
+        <article class="card{% if loop.first %} accent total-card{% endif %}">
+          <span class="label"><i data-lucide="{{ icon }}" aria-hidden="true"></i>{{ label }}</span>
+          <strong class="num" id="stat-{{ key }}">—</strong>
+          <small class="sub2"{% if not caption %} id="stat-{{ key }}-detail"{% endif %}>{{ caption or '等待统计' }}</small>
+        </article>
+        {% endfor %}
+      </div>
+      <section class="section task-section">
+        <div class="title"><span>运行任务</span><span class="refresh-note" id="overview-updated"></span></div>
+        <div id="tasks-body" class="task-list"><div class="empty-state">正在加载...</div></div>
+      </section>
+      <section class="section automation-section">
+        <div class="title"><span>自动化任务</span><button id="configure-automation" class="btn ghost command-button" type="button"><i data-lucide="settings-2"></i><span>配置</span></button></div>
+        <div id="automation-body" class="automation-grid"><div class="empty-state">正在加载...</div></div>
+      </section>
+    </section>
+
+    <section id="tools-view" class="panel-view" hidden aria-labelledby="tools-title">
+      <div class="view-heading">
+        <div><h1 id="tools-title">Telegram 工具</h1><p>账号任务、号包工具与管理员广播</p></div>
+        <button id="tools-refresh" class="btn ghost command-button" type="button"><i data-lucide="refresh-cw"></i><span>刷新账号</span></button>
+      </div>
+
+      <section class="section tool-surface">
+        <div class="title"><span>手机号登录转 Session/JSON</span><span id="phone-login-state" class="badge pending">未开始</span></div>
+        <form id="phone-login-form" class="tool-form-grid phone-login-form">
+          <div class="tool-fields">
+            <label><span>手机号</span><input id="phone-login-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="+8613812345678" required></label>
+            <label><span>验证码 API 地址（可选）</span><input id="phone-login-code-api" type="url" inputmode="url" autocomplete="off" placeholder="https://example.com/code"></label>
+            <label id="phone-login-code-field" hidden><span>Telegram 验证码</span><input id="phone-login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+            <label id="phone-login-two-fa-field" hidden><span>2FA 密码</span><input id="phone-login-two-fa" type="password" autocomplete="off" maxlength="256"></label>
+            <div class="phone-login-actions">
+              <button id="phone-login-start" class="btn primary command-button" type="submit"><i data-lucide="send"></i><span>发送验证码</span></button>
+              <button id="phone-login-probe" class="btn ghost command-button" type="button"><i data-lucide="radar"></i><span>检测接码链接</span></button>
+              <button id="phone-login-submit-code" class="btn secondary command-button" type="button" hidden><i data-lucide="log-in"></i><span>提交验证码</span></button>
+              <button id="phone-login-fetch-code" class="btn ghost command-button" type="button" hidden><i data-lucide="scan-line"></i><span>从 API 获取验证码</span></button>
+              <button id="phone-login-submit-two-fa" class="btn secondary command-button" type="button" hidden><i data-lucide="shield-check"></i><span>提交 2FA</span></button>
+            </div>
+          </div>
+          <div id="phone-login-result" class="phone-login-result" aria-live="polite"></div>
+        </form>
+        <form id="phone-batch-form" class="phone-batch-form">
+          <label class="phone-batch-input"><span>批量账号（手机号----API地址，可选 2FA；也支持 |）</span><textarea id="phone-batch-entries" maxlength="100000" rows="6" placeholder="+8613812345678----https://example.com/code----2FA"></textarea></label>
+          <label class="phone-batch-file"><span>TXT 文件</span><input id="phone-batch-file" type="file" accept=".txt,text/plain"></label>
+          <button id="phone-batch-submit" class="btn primary command-button" type="submit"><i data-lucide="upload"></i><span>批量导入并转换</span></button>
+        </form>
+      </section>
+
+      <section class="section tool-surface">
+        <div class="title"><span>账号工具</span><span id="tool-account-count" class="refresh-note">0 个账号</span></div>
+        <div class="tool-form-grid">
+          <div class="tool-fields">
+            <label><span>功能</span><select id="account-tool">
+              <option value="two_fa">修改 2FA</option>
+              <option value="kick">踢其他设备</option>
+              <option value="prevent_recovery">防找回</option>
+              <option value="current_api">打开 API</option>
+              <option value="okpay">OKPay 余额</option>
+              <option value="bidirectional">双向测试</option>
+              <option value="privacy">隐私配置</option>
+              <option value="material">筛料能力</option>
+              <option value="clean">清理账号</option>
+              <option value="destroy">销毁会话</option>
+              <option value="passkey_create">创建 Passkey</option>
+              <option value="export_material">导出 Session/JSON</option>
+            </select></label>
+            <div id="tool-two-fa-options" class="tool-option-fields">
+              <label><span>旧 2FA（可选）</span><input id="tool-old-two-fa" type="password" maxlength="256" autocomplete="off"></label>
+              <label><span>新 2FA</span><input id="tool-new-two-fa" type="password" maxlength="256" autocomplete="new-password"></label>
+            </div>
+            <div id="tool-recovery-options" class="tool-option-fields" hidden>
+              <label><span>当前 2FA（可选）</span><input id="tool-recovery-two-fa" type="password" maxlength="256" autocomplete="off"></label>
+            </div>
+            <div id="tool-privacy-options" class="tool-option-fields privacy-options" hidden>
+              <label><span>手机号</span><select id="privacy-phone"><option value="everyone">所有人</option><option value="contacts">联系人</option><option value="nobody">没有人</option></select></label>
+              <label><span>最后在线</span><select id="privacy-last-seen"><option value="everyone">所有人</option><option value="contacts">联系人</option><option value="nobody">没有人</option></select></label>
+              <label><span>转发内容</span><select id="privacy-forward"><option value="everyone">所有人</option><option value="contacts">联系人</option><option value="nobody">没有人</option></select></label>
+              <label><span>个人头像</span><select id="privacy-profile-photo"><option value="everyone">所有人</option><option value="contacts">联系人</option><option value="nobody">没有人</option></select></label>
+            </div>
+            <div id="tool-clean-options" class="tool-option-fields" hidden>
+              <label><span>清理内容</span><select id="clean-type"><option value="chats">所有对话</option><option value="contacts">所有联系人</option><option value="passkeys">所有 Passkey</option><option value="all">全部清理</option></select></label>
+            </div>
+            <button id="run-account-tool" class="btn primary command-button" type="button"><i data-lucide="play"></i><span>执行账号任务</span></button>
+          </div>
+          <div class="tool-account-picker">
+            <div class="picker-heading"><strong>选择账号</strong><button id="select-tool-accounts" class="btn ghost" type="button">全选</button></div>
+            <div id="tool-account-list" class="tool-account-list"><div class="empty-state">正在加载...</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section tool-surface">
+        <div class="title"><span>号包与文件工具</span></div>
+        <form id="file-tool-form" class="file-tool-form">
+          <fieldset id="file-source-field" class="file-source-field">
+            <legend>来源</legend>
+            <div class="segmented file-source-options">
+              <label class="source-option active"><input type="radio" name="file-source" value="upload" checked><span>上传文件</span></label>
+              <label class="source-option"><input type="radio" name="file-source" value="account_library"><span>账号库最新 Session</span></label>
+            </div>
+          </fieldset>
+          <label><span>功能</span><select id="file-tool" name="tool">
+            <option value="merge">整合号包</option>
+            <option value="unpack">拆包工具</option>
+            <option value="session_to_tdata">Session 转 Tdata</option>
+            <option value="tdata_to_session">Tdata 转 Session</option>
+            <option value="check_ban">号码筛 BAN</option>
+            <option value="passkey_login">Passkey 登录</option>
+            <option value="regtime">注册时间</option>
+          </select></label>
+          <label id="file-upload-field"><span>文件</span><input id="tool-files" name="files" type="file" accept=".zip,application/zip" multiple required></label>
+          <div id="file-account-field" class="file-account-field" hidden>
+            <div class="picker-heading"><strong>选择账号库账号</strong><button id="select-file-accounts" class="btn ghost" type="button">全选</button></div>
+            <div id="file-account-list" class="tool-account-list"><div class="empty-state">正在加载...</div></div>
+          </div>
+          <label id="unpack-format-field" hidden><span>拆包格式</span><input id="unpack-format" type="text" value="-10-" maxlength="100" placeholder="-10- 或 5,5,5"></label>
+          <label id="ban-phones-field" hidden><span>手机号（最多 100 个）</span><textarea id="ban-phones" rows="5" placeholder="每行一个手机号"></textarea></label>
+          <button id="run-file-tool" class="btn primary command-button" type="submit"><i data-lucide="package-cog"></i><span>开始处理</span></button>
+        </form>
+      </section>
+
+      <section class="section tool-surface">
+        <div class="title"><span>管理员广播</span></div>
+        <form id="broadcast-form" class="broadcast-form">
+          <label><span>受众</span><select id="broadcast-audience"><option value="all">全部用户</option><option value="vip">VIP 用户</option><option value="free">FREE 用户</option></select></label>
+          <label class="broadcast-message"><span>消息</span><textarea id="broadcast-message" maxlength="4096" rows="5" required></textarea></label>
+          <button id="run-broadcast" class="btn primary command-button" type="submit"><i data-lucide="send"></i><span>发送广播</span></button>
+        </form>
+      </section>
+
+      <section id="tool-job-panel" class="section tool-job-panel" hidden>
+        <div class="title"><span>任务结果</span><span id="tool-job-state" class="badge pending">处理中</span></div>
+        <div id="tool-job-body" class="tool-job-body"></div>
+      </section>
+    </section>
+
+    <section id="workspace-view" class="panel-view section" hidden>
+      <div class="title workspace-title">
+        <div><h1 id="view-title">账号列表</h1><p id="view-subtitle">管理已持久化的 Telegram 账号</p></div>
+        <div id="heading-actions" class="actions heading-actions">
+          <button id="import-accounts" class="btn ghost command-button" type="button"><i data-lucide="upload"></i><span>导入账号</span></button>
+          <button id="check-all" class="btn primary command-button" type="button"><i data-lucide="scan-line"></i><span>检查全部账号</span></button>
+          <button id="workspace-refresh" class="btn ghost command-button" type="button"><i data-lucide="refresh-cw"></i><span>刷新</span></button>
+        </div>
+      </div>
+
+      <div id="account-tools" class="toolbar">
+        <div class="toolbar-filters">
+          <label class="search-field"><i data-lucide="search" aria-hidden="true"></i><input id="search" type="search" placeholder="搜索号码、地区、账号 ID、备注、状态或代理"></label>
+          <div class="segmented" aria-label="状态筛选">
+            <button class="segment active" data-status="all">全部</button>
+            <button class="segment" data-status="alive">正常</button>
+            <button class="segment" data-status="attention">需关注</button>
+          </div>
+        </div>
+        <div class="batch-tools" aria-label="批量操作">
+          <span id="selected-count" class="selected-count">已选 0</span>
+          <label class="batch-select">
+            <span class="sr-only">批量操作类型</span>
+            <select id="batch-action">
+              <option value="">选择批量操作</option>
+              <option value="check">检查账号</option>
+              <option value="two-fa">修改 2FA</option>
+              <option value="kick">踢其他设备</option>
+              <option value="periodic-kick-enable">开启周期踢设备</option>
+              <option value="periodic-kick-disable">关闭周期踢设备</option>
+              <option value="prevent-recovery">防找回</option>
+              <option value="okpay">查询 OKPay 余额</option>
+              <option value="export-material">导出 Session/JSON</option>
+            </select>
+          </label>
+          <button id="run-batch" class="btn primary command-button" type="button" disabled><i data-lucide="play"></i><span>批量执行</span></button>
+        </div>
+      </div>
+
+      <section id="proxy-summary" class="proxy-summary" hidden aria-label="代理池管理">
+        <form id="proxy-import-form" class="proxy-import-form">
+          <label for="proxy-input"><span>添加代理</span><small>粘贴或选择 TXT，每行一条</small></label>
+          <div class="proxy-import-inputs">
+            <textarea id="proxy-input" rows="4" maxlength="5000000" spellcheck="false" placeholder="http://username:password@host:port"></textarea>
+            <label class="proxy-file-field" for="proxy-file"><span>TXT 文件（可多选）</span><input id="proxy-file" type="file" accept=".txt,text/plain" multiple></label>
+          </div>
+          <button id="proxy-import-button" class="btn primary command-button" type="submit"><i data-lucide="list-plus"></i><span>添加到代理池</span></button>
+        </form>
+        <div id="proxy-metrics" class="proxy-metrics" aria-live="polite"></div>
+        <div class="proxy-automation-bar">
+          <div id="proxy-automation-status" class="proxy-automation-status" aria-live="polite">正在读取自动检测状态...</div>
+          <div class="proxy-automation-actions">
+            <button id="proxy-configure-automation" class="btn secondary command-button" type="button"><i data-lucide="settings-2"></i><span>自动检测设置</span></button>
+            <button id="proxy-refresh-status" class="btn ghost icon-button" type="button" aria-label="刷新代理状态" title="刷新代理状态"><i data-lucide="refresh-cw"></i></button>
+          </div>
+        </div>
+        <div class="proxy-test-toolbar">
+          <label for="proxy-sample-size"><span>抽样数量</span><input id="proxy-sample-size" type="number" min="1" max="50" value="10" inputmode="numeric"></label>
+          <button id="proxy-sample-test" class="btn secondary command-button" type="button"><i data-lucide="activity"></i><span>抽样检测并清理</span></button>
+          <button id="proxy-clear-all" class="btn danger command-button" type="button" disabled><i data-lucide="trash-2"></i><span>全部删除</span></button>
+        </div>
+        <div id="proxy-test-result" class="proxy-test-result" aria-live="polite" hidden></div>
+        <div class="proxy-list-toolbar">
+          <h2>节点列表</h2>
+          <label class="search-field"><i data-lucide="search" aria-hidden="true"></i><input id="proxy-search" type="search" placeholder="搜索脱敏节点或代理 ID"></label>
+          <span id="proxy-page-info" class="refresh-note"></span>
+        </div>
+        <div class="proxy-table-wrap">
+          <table class="proxy-table">
+            <thead><tr><th>节点</th><th>类型</th><th>到期时间</th><th>启用状态</th><th>操作</th></tr></thead>
+            <tbody id="proxy-table-body"></tbody>
+          </table>
+        </div>
+        <div class="proxy-pager">
+          <button id="proxy-prev" class="btn ghost icon-button" type="button" aria-label="上一页" title="上一页"><i data-lucide="chevron-left"></i></button>
+          <button id="proxy-next" class="btn ghost icon-button" type="button" aria-label="下一页" title="下一页"><i data-lucide="chevron-right"></i></button>
+        </div>
+      </section>
+      <div id="capabilities-summary" class="capabilities-summary" hidden></div>
+      <div id="audit-log" class="logbox" hidden></div>
+      <div id="table-wrap" class="table-wrap">
+        <table>
+          <thead id="table-head"></thead>
+          <tbody id="table-body"></tbody>
+        </table>
+        <div id="empty-state" class="empty-state" hidden><strong>暂无数据</strong><span>导入账号后会显示在这里。</span></div>
+      </div>
+      <section id="workspace-job-panel" class="workspace-job-panel" hidden>
+        <div class="title"><span>导出结果</span><span id="workspace-job-state" class="badge pending">处理中</span></div>
+        <div id="workspace-job-body" class="tool-job-body"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <div class="dialog-icon">!</div>
+      <h2 id="confirm-title">确认操作</h2>
+      <p id="confirm-copy" class="muted"></p>
+      <div class="dialog-actions"><button value="cancel" class="btn ghost">取消</button><button id="confirm-action" value="confirm" class="btn danger">确认</button></div>
+    </form>
+  </dialog>
+  <dialog id="link-dialog">
+    <form method="dialog">
+      <h2>新的 API 链接</h2>
+      <p class="muted">旧链接已立即失效。新链接只会展示这一次。</p>
+      <div class="copy-field"><input id="new-link" readonly><button id="copy-link" type="button" class="btn ghost">复制</button></div>
+      <div class="dialog-actions"><button value="close" class="btn primary">完成</button></div>
+    </form>
+  </dialog>
+  <dialog id="operation-dialog">
+    <form method="dialog">
+      <div class="dialog-icon operation-dialog-icon"><i data-lucide="shield-check"></i></div>
+      <h2 id="operation-title">账号操作</h2>
+      <p id="operation-copy" class="muted"></p>
+      <div class="dialog-fields">
+        <input id="operation-account-name" type="text" autocomplete="username" hidden>
+        <label id="operation-old-field"><span id="operation-old-label">旧 2FA（可选）</span><input id="operation-old-value" type="password" maxlength="256" autocomplete="off"></label>
+        <label id="operation-new-field"><span>新 2FA</span><input id="operation-new-value" type="password" maxlength="256" autocomplete="new-password"></label>
+      </div>
+      <div class="dialog-actions"><button value="cancel" class="secondary-button" formnovalidate>取消</button><button value="confirm" class="btn danger">确认执行</button></div>
+    </form>
+  </dialog>
+  <dialog id="note-dialog">
+    <form method="dialog">
+      <div class="dialog-icon operation-dialog-icon"><i data-lucide="notebook-pen"></i></div>
+      <h2>账号备注</h2>
+      <p id="note-account" class="muted"></p>
+      <div class="dialog-fields">
+        <label><span>备注（最多 500 个字符）</span><textarea id="note-value" maxlength="500" rows="6" placeholder="例如：客户 A、待复查、备用账号"></textarea></label>
+      </div>
+      <div class="dialog-actions"><button value="cancel" class="btn ghost">取消</button><button value="confirm" class="btn primary">保存备注</button></div>
+    </form>
+  </dialog>
+  <dialog id="periodic-kick-dialog">
+    <form id="periodic-kick-form" method="dialog">
+      <div class="dialog-icon operation-dialog-icon"><i data-lucide="timer-reset"></i></div>
+      <h2>周期踢设备</h2>
+      <p id="periodic-kick-account" class="muted"></p>
+      <div class="automation-fields">
+        <label class="setting-toggle" for="periodic-kick-enabled">
+          <span><strong>启用此账号</strong><small>全局自动踢设备总开关开启时，按周期踢除其他设备</small></span>
+          <input id="periodic-kick-enabled" type="checkbox" role="switch">
+        </label>
+        <label><span><strong>账号独立周期</strong><small>留空使用全局默认周期</small></span><span class="number-control"><input id="periodic-kick-interval" type="number" min="1" max="168" step="1" placeholder="全局默认"><em>小时</em></span></label>
+      </div>
+      <div class="dialog-actions"><button id="cancel-periodic-kick" type="button" class="btn ghost">取消</button><button id="save-periodic-kick" type="submit" class="btn primary">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="automation-dialog">
+    <form id="automation-form" method="dialog">
+      <div class="dialog-icon operation-dialog-icon"><i data-lucide="timer-reset"></i></div>
+      <h2>自动化任务设置</h2>
+      <p class="muted">保存后约 60 秒生效。</p>
+      <div class="automation-fields">
+        <label class="setting-toggle" for="auto-api-rotation">
+          <span><strong>API 自动轮换</strong><small>到期前 10 分钟换新，有效期 30 天；旧链接失效</small></span>
+          <input id="auto-api-rotation" type="checkbox" role="switch">
+        </label>
+        <label class="setting-toggle" for="auto-kick-devices">
+          <span><strong>自动踢设备总开关</strong><small>控制所有账号的周期任务，并控制新导入后的首次踢设备</small></span>
+          <input id="auto-kick-devices" type="checkbox" role="switch">
+        </label>
+        <label class="setting-toggle" for="auto-kick-retry">
+          <span><strong>踢设备失败自动重试</strong><small>只处理批量导入流水线中失败的踢设备任务</small></span>
+          <input id="auto-kick-retry" type="checkbox" role="switch">
+        </label>
+        <label class="setting-toggle" for="auto-proxy-check">
+          <span><strong>自动检测代理</strong><small>定时抽测已启用代理，连续两次连接失败后自动删除</small></span>
+          <input id="auto-proxy-check" type="checkbox" role="switch">
+        </label>
+        <label><span><strong>周期踢默认间隔</strong><small>账号未设置独立周期时使用此值</small></span><span class="number-control"><input id="periodic-kick-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
+        <label><span>失败后等待时间</span><span class="number-control"><input id="retry-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
+        <label><span>扫描周期</span><span class="number-control"><input id="scan-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
+        <label><span><strong>代理检测周期</strong><small>与踢设备扫描周期独立</small></span><span class="number-control"><input id="proxy-check-interval-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
+        <label><span><strong>每次抽样数量</strong><small>从启用且未过期的代理中随机抽取</small></span><span class="number-control"><input id="proxy-check-sample-size" type="number" min="1" max="50" step="1" required><em>条</em></span></label>
+      </div>
+      <div class="dialog-actions"><button id="cancel-automation" type="button" class="btn ghost">取消</button><button id="save-automation" type="submit" class="btn primary">保存设置</button></div>
+    </form>
+  </dialog>
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <div class="dialog-icon operation-dialog-icon"><i data-lucide="folder-up"></i></div>
+      <h2>导入账号</h2>
+      <p class="muted">选择 ZIP 号包，或粘贴手机号与接码 API 导入账号。</p>
+      <div class="dialog-fields import-fields">
+        <label><span>导入来源</span><select id="import-source">
+          <option value="zip">ZIP 号包</option>
+          <option value="phone_api">手机号 / 接码 API</option>
+        </select></label>
+        <div id="import-zip-fields" class="import-source-fields">
+          <label><span>ZIP 号包（可多选，单个 ≤50MB，总计 ≤200MB）</span><input id="import-archive" name="archive" type="file" accept=".zip,application/zip" multiple required></label>
+          <label><span>2FA 处理方式</span><select id="import-mode" name="mode">
+            <option value="from_json">从 JSON 自动读取</option>
+            <option value="no_2fa">不保存 2FA</option>
+            <option value="manual">统一手动输入</option>
+          </select></label>
+          <label id="import-two-fa-field" hidden><span>统一 2FA</span><input id="import-two-fa" name="two_fa" type="password" maxlength="64" autocomplete="new-password"></label>
+        </div>
+        <div id="import-phone-fields" class="import-source-fields" hidden>
+          <label><span>账号内容（每行一个，支持 ---- 或 |）</span><textarea id="import-phone-entries" rows="5" maxlength="100000" placeholder="+8613812345678----https://example.com/code----2FA"></textarea></label>
+          <label><span>TXT 文件（可选）</span><input id="import-phone-file" type="file" accept=".txt,text/plain"></label>
+        </div>
+      </div>
+      <div id="import-progress" class="import-progress" hidden role="status" aria-live="polite"><i data-lucide="loader-circle"></i><span>正在处理号包...</span></div>
+      <div id="import-result" class="import-result" hidden></div>
+      <div class="dialog-actions"><button id="cancel-import" type="button" class="btn ghost">取消</button><button id="submit-import" type="submit" class="btn primary">开始导入</button></div>
+    </form>
+  </dialog>
+  <script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='panel.js') }}" defer></script>
+</body>
+</html>

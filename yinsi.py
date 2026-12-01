@@ -392,7 +392,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     
     try:
         tdesk = TDesktop(tdata_dir)

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: gafbot
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: >-
+      python -c "import hashlib,io,os,urllib.request,zipfile;
+      req=urllib.request.Request(os.environ['SUPABASE_URL'] + '/storage/v1/object/' +
+      os.environ['SUPABASE_STORAGE_BUCKET'] + '/' + os.environ['RELEASE_OBJECT'],
+      headers={'apikey': os.environ['SUPABASE_SERVICE_ROLE_KEY'],
+      'Authorization': 'Bearer ' + os.environ['SUPABASE_SERVICE_ROLE_KEY']});
+      data=urllib.request.urlopen(req, timeout=60).read();
+      assert hashlib.sha256(data).hexdigest() == os.environ['RELEASE_SHA256'];
+      zipfile.ZipFile(io.BytesIO(data)).extractall('.')" &&
+      pip install -r requirements-render.txt
+    startCommand: python start.py
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11

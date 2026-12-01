@@ -20,7 +20,10 @@ from dotenv import load_dotenv
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-DESTROY_BACK = os.getenv("DESTROY_BACK", "").replace('\\n', '\n') or "upload"
+DESTROY_BACK = (
+    os.getenv("DESTROY_BACK")
+    or "<b>销毁会话</b>\n\n请上传包含 .session 和 .json 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
@@ -192,7 +195,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     
     try:
         tdesk = TDesktop(tdata_dir)

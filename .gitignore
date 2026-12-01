@@ -1,0 +1,14 @@
+.env
+.env.local
+.venv/
+__pycache__/
+*.py[cod]
+downloads/
+sessions/
+acd/
+users.json
+orders.json
+*.session
+*.session-journal
+*.bak
+*.zip

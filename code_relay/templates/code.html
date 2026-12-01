@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram 验证码</title>
+  <link rel="icon" href="{{ url_for('static', filename='telegram.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='code.css') }}">
+  <script src="{{ url_for('static', filename='lucide.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='code.js') }}" defer></script>
+</head>
+<body>
+  <main>
+    <header><img src="{{ url_for('static', filename='telegram.png') }}" alt="" width="48" height="48"><h1>Telegram 验证码</h1></header>
+    {% if result.phone %}<p class="phone">+{{ result.phone }}</p>{% endif %}
+    {% if result.status == 'ready' %}
+    <section class="code-area"><span id="code">{{ result.code }}</span><button id="copy" class="icon-button" type="button" title="复制验证码" aria-label="复制验证码"><i data-lucide="copy"></i></button></section>
+    <p class="status success">已收到验证码</p><time datetime="{{ result.received_at }}">{{ result.received_at }}</time>
+    {% elif result.status == 'waiting' %}
+    <section class="code-area"><span class="empty-code">------</span></section><p class="status">暂无新验证码</p>
+    {% elif result.status == 'invalid_link' %}
+    <p class="status error">链接无效或已过期</p>
+    {% elif result.status == 'session_unavailable' %}
+    <p class="status error">账号会话已失效</p>
+    {% elif result.status == 'busy' %}
+    <p class="status">正在读取，请稍后刷新</p>
+    {% else %}
+    <p class="status error">暂时无法读取验证码</p>
+    {% endif %}
+    {% if result.status != 'invalid_link' %}<button id="refresh" type="button"><i data-lucide="refresh-cw"></i><span>刷新验证码</span></button>{% endif %}
+    <p id="feedback" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

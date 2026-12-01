@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Telegram 验证码</title><link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}"><script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script><script src="{{ url_for('static', filename='code-page.js') }}" defer></script></head>
+<body class="code-body" data-status="{{ result.status }}" data-code-expires="{{ result.code_expires_at or '' }}">
+  {% set messages = {
+    'ready': ('已收到验证码', '验证码仅用于本次登录'),
+    'waiting': ('等待新验证码', '账号已连接，最近 10 分钟暂无登录验证码'),
+    'invalid_link': ('链接已失效', '链接无效、已到期或已轮换，请向管理员获取当前链接'),
+    'session_unavailable': ('账号会话已失效', '需要重新登录并导入新的 Session'),
+    'busy': ('正在读取验证码', '已有读取请求，请稍后刷新'),
+    'temporarily_unavailable': ('暂时读取失败', '读取服务暂时不可用，请稍后重试')
+  } %}
+  {% set title, description = messages.get(result.status, messages['temporarily_unavailable']) %}
+  <main class="code-shell">
+    <span class="brand-mark">G</span>
+    <p class="eyebrow">Telegram 验证码</p>
+    <h1 id="code-status" {% if result.status in ['invalid_link', 'session_unavailable', 'temporarily_unavailable'] %}class="error-text"{% endif %}>{{ title }}</h1>
+    <div class="code-output" {% if result.status != 'ready' %}hidden{% endif %}><span id="code-value">{{ result.code or '' }}</span><button id="copy-code" class="btn ghost" type="button" title="复制验证码" aria-label="复制验证码"><i data-lucide="copy"></i></button></div>
+    <p id="code-description" class="muted">{{ description }}</p>
+    <p id="code-received" class="muted">{{ result.received_at or '' }}</p>
+    <button id="refresh-code" class="btn primary" type="button" {% if result.status in ['invalid_link', 'session_unavailable'] %}hidden{% endif %}><i data-lucide="refresh-cw"></i><span>刷新验证码</span></button>
+    <p id="code-feedback" class="muted" role="status" aria-live="polite"></p>
+    <p class="code-note">验证码属于敏感信息，请勿转发。此页面不会展示 2FA 密码。</p>
+  </main>
+</body>
+</html>

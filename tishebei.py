@@ -19,11 +19,16 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 from dotenv import load_dotenv
+from supabase_store import store
+from telegram_config import apply_api_overrides
 
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-KICK_DEVICES_BACK = os.getenv("KICK_DEVICES_BACK", "").replace('\\n', '\n')
+KICK_DEVICES_BACK = (
+    os.getenv("KICK_DEVICES_BACK")
+    or "<b>踢其他设备</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 MAX_ZIP_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"
@@ -202,7 +207,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     
     try:
         tdesk = TDesktop(tdata_dir)
@@ -478,17 +483,16 @@ async def check_session_kick(session_file, json_file, api_id, api_hash, tdata_di
             else:
                 official_api.device_model = device_model
 
-            official_api.api_id = final_api_id
-            official_api.api_hash = final_api_hash
-            if app_version:
-                official_api.app_version = app_version
-            if system_lang_code:
-                official_api.system_lang_code = system_lang_code
-            if system_vision:
-                official_api.system_version = system_vision
-            if lang_pack:
-                official_api.lang_pack = lang_pack
-                official_api.lang_code = lang_pack
+            apply_api_overrides(
+                official_api,
+                final_api_id,
+                final_api_hash,
+                device_model=official_api.device_model,
+                app_version=app_version,
+                system_lang_code=system_lang_code,
+                system_version=system_vision,
+                lang_pack=lang_pack,
+            )
 
             client = TelegramClient(
                 use_session,
@@ -581,8 +585,9 @@ async def check_session_kick(session_file, json_file, api_id, api_hash, tdata_di
         result["status"] = "failed"
         result["message"] = "网络操作超时"
     except Exception as e:
+        logger.exception("踢设备账号处理异常: %s", type(e).__name__)
         result["status"] = "failed"
-        result["message"] = f"错误: {str(e)[:30]}"
+        result["message"] = f"错误: {str(e)[:120]}"
     finally:
         if client:
             disconnect_start = time.time()
@@ -834,6 +839,7 @@ async def _process_kick_internal(update, context, zip_path, user_id, api_id, api
 
         success_count = 0
         failed_count = 0
+        store.operation_start("kick_devices", len(accounts))
 
         for i, (phone, session_file, json_file, tdata_dir) in enumerate(accounts, 1):
             if i % 3 == 0 or i == len(accounts):
@@ -858,6 +864,7 @@ async def _process_kick_internal(update, context, zip_path, user_id, api_id, api
             else:
                 target_dir = failed_dir
                 failed_count += 1
+            store.operation_complete("kick_devices", result["status"] == "success")
 
             account_folder = os.path.join(target_dir, phone)
             os.makedirs(account_folder, exist_ok=True)

@@ -16,6 +16,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 from dotenv import load_dotenv
+from supabase_store import store
+from telegram_config import apply_api_overrides
 from opentele.tl import TelegramClient as OpenteleClient
 from opentele.api import API
 from opentele.td import TDesktop
@@ -23,10 +25,13 @@ from opentele.td import TDesktop
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-PREVENT_RECOVERY_BACK = os.getenv("PREVENT_RECOVERY_BACK", "").replace('\\n', '\n')
+PREVENT_RECOVERY_BACK = (
+    os.getenv("PREVENT_RECOVERY_BACK")
+    or "<b>防止找回</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 
 FANGZHAOHUI_API_ID = 2040
-FANGZHAOHUI_API_HASH = "b18441a1ff607e10a989891a5462e627"
+FANGZHAOHUI_API_HASH = os.environ["TELEGRAM_APP_HASH"]
 
 ADMIN_ID = os.getenv("ADMIN_ID", "")
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
@@ -207,7 +212,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
 
     try:
         tdesk = TDesktop(tdata_dir)
@@ -557,6 +562,7 @@ async def _process_recovery_internal(update, context, user_id, session_files, ex
     success_count = 0
     failed_count = 0
     results = []
+    store.operation_start("prevent_recovery", len(session_files))
 
     for idx, session_path in enumerate(session_files, 1):
         try:
@@ -616,6 +622,7 @@ async def _process_recovery_internal(update, context, user_id, session_files, ex
                 shutil.copy2(json_path, os.path.join(target_dir, os.path.basename(json_path)))
 
         results.append(result)
+        store.operation_complete("prevent_recovery", result["status"] == "success")
         await asyncio.sleep(0.1)
 
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -755,7 +762,9 @@ async def generate_json_for_session(session_file, client, me, api_id, api_hash, 
         logger.error(f"生成 JSON 失败 {session_file}: {e}")
         return None
 
-async def process_single_account(session_path, json_path, two_fa, user_id, session_name):
+async def process_single_account(
+    session_path, json_path, two_fa, user_id, session_name, output_dir=None
+):
     result = {
         "session_name": session_name,
         "status": "failed",
@@ -764,7 +773,8 @@ async def process_single_account(session_path, json_path, two_fa, user_id, sessi
         "new_json_path": None
     }
 
-    temp_dir = tempfile.mkdtemp()
+    temp_dir = output_dir or tempfile.mkdtemp()
+    os.makedirs(temp_dir, exist_ok=True)
     new_session_path = os.path.join(temp_dir, f"{session_name}_new.session")
 
     client_old = None
@@ -820,17 +830,16 @@ async def process_single_account(session_path, json_path, two_fa, user_id, sessi
                 else:
                     official_api_old.device_model = device_model
 
-                official_api_old.api_id = api_id_val
-                official_api_old.api_hash = api_hash_val
-                if app_version:
-                    official_api_old.app_version = app_version
-                if system_lang_code:
-                    official_api_old.system_lang_code = system_lang_code
-                if system_version:
-                    official_api_old.system_version = system_version
-                if lang_pack:
-                    official_api_old.lang_pack = lang_pack
-                    official_api_old.lang_code = lang_pack
+                apply_api_overrides(
+                    official_api_old,
+                    api_id_val,
+                    api_hash_val,
+                    device_model=official_api_old.device_model,
+                    app_version=app_version,
+                    system_lang_code=system_lang_code,
+                    system_version=system_version,
+                    lang_pack=lang_pack,
+                )
 
                 client_old = OpenteleClient(
                     session=str(session_copy),

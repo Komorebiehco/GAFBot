@@ -6,6 +6,7 @@ import tempfile
 import time
 import random
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 import logging
@@ -19,8 +20,22 @@ from telethon.tl.functions.help import GetAppConfigRequest
 
 logger = logging.getLogger(__name__)
 
+
+def _status_error_text(prefix, error):
+    """Keep the diagnostic detail while removing credential-bearing URLs."""
+    message = str(error or "").strip() or type(error).__name__
+    message = re.sub(
+        r"(?i)(https?://)([^\s/@:]+):([^\s/@]+)@",
+        r"\1***:***@",
+        message,
+    )
+    return f"{prefix}: {message}"
+
 load_dotenv()
-SHAIHUO_BACK = os.getenv("SHAIHUO_BACK", "").replace('\\n', '\n')
+SHAIHUO_BACK = (
+    os.getenv("SHAIHUO_BACK")
+    or "<b>账号筛活</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
@@ -313,9 +328,9 @@ async def check_session_alive(session_file, json_file, api_id, api_hash):
                         logger.error(f"自动修复失败，无法使用该 session: {use_session}")
                         return 'dead', f"Session文件损坏且修复失败", final_json_file, None
                 else:
-                    return 'dead', f"创建客户端失败: {err_msg[:30]}", final_json_file, None
+                    return 'dead', _status_error_text("创建客户端失败", e), final_json_file, None
             except Exception as ex:
-                return 'dead', f"创建客户端异常: {str(ex)[:30]}", final_json_file, None
+                return 'dead', _status_error_text("创建客户端异常", ex), final_json_file, None
 
         # 连接
         connect_start = time.time()
@@ -334,6 +349,17 @@ async def check_session_alive(session_file, json_file, api_id, api_hash):
         if not me:
             return 'dead', "无法获取用户信息", final_json_file, None
         log_time(f"获取用户信息耗时: {time.time() - me_start:.2f}秒")
+
+        # Keep the live Premium flag in the temporary JSON so callers can
+        # persist it alongside the encrypted account configuration.
+        premium = getattr(me, "premium", None)
+        if final_json_file and isinstance(premium, bool):
+            json_config["premium"] = premium
+            try:
+                with open(final_json_file, "w", encoding="utf-8") as handle:
+                    json.dump(json_config, handle, ensure_ascii=False, indent=2)
+            except OSError:
+                logger.warning("无法更新临时账号 JSON 的 Premium 状态")
 
         if not final_json_file:
             generated_path = await generate_json_for_session(
@@ -380,7 +406,7 @@ async def check_session_alive(session_file, json_file, api_id, api_hash):
         except Exception as e:
             logger.error(f"获取 AppConfig 失败: {e}")
             status = 'dead'
-            reason = f"配置获取错误: {str(e)[:20]}"
+            reason = _status_error_text("配置获取错误", e)
             freeze_info = None
 
         total_time = time.time() - start_time
@@ -398,7 +424,7 @@ async def check_session_alive(session_file, json_file, api_id, api_hash):
         return 'dead', f"等待{e.seconds}秒", final_json_file, None
     except Exception as e:
         log_time(f"账号 {os.path.basename(session_file)} 异常: {str(e)[:50]}")
-        return 'dead', f"错误:{str(e)[:20]}", final_json_file, None
+        return 'dead', _status_error_text("错误", e), final_json_file, None
     finally:
         if client:
             disconnect_start = time.time()
@@ -458,7 +484,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
 
     try:
         tdesk = TDesktop(tdata_dir)

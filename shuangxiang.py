@@ -22,7 +22,10 @@ logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
 load_dotenv()
 
-TEST_BIDIRECTIONAL_BACK = os.getenv("TEST_BIDIRECTIONAL_BACK", "").replace('\\n', '\n')
+TEST_BIDIRECTIONAL_BACK = (
+    os.getenv("TEST_BIDIRECTIONAL_BACK")
+    or "<b>双向测试</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 SPAMBOT_USERNAME = "@SpamBot"
@@ -259,7 +262,7 @@ async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, prox
     start_time = time.time()
     log_time(f"开始转换 tdata: {tdata_dir}")
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     
     try:
         tdesk = TDesktop(tdata_dir)

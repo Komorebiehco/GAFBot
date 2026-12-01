@@ -19,6 +19,7 @@ from opentele.td import TDesktop
 
 logger = logging.getLogger(__name__)
 from dotenv import load_dotenv
+from supabase_store import store
 load_dotenv()
 
 CONVERT_API_BACK = os.getenv("CONVERT_API_BACK", "").replace('\\n', '\n')
@@ -156,7 +157,7 @@ def clean_phone(phone: str) -> str:
 
 async def convert_tdata_to_session_with_proxy(tdata_dir, output_dir, twofa, proxy_dict):
     API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-    API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+    API_HASH = os.environ["TELEGRAM_APP_HASH"]
     try:
         tdesk = TDesktop(tdata_dir)
         if not tdesk.isLoaded():
@@ -470,20 +471,13 @@ async def process_conversion(update, context, zip_path, user_id, mode, manual_2f
             text=f"<tg-emoji emoji-id='5839200986022812209'>🔄</tg-emoji> 处理中: 0/{len(accounts)}",
             parse_mode='HTML'
         )
-        os.makedirs("acd", exist_ok=True)
-        api_data = {}
-        used_ids = set()
         lines = []
-        api_prefix = f"http://{SERVER_IP}:{API_PORT}"
-        if DM:
-            api_prefix = f"{DM}"
+        store.operation_start("convert_api", len(accounts))
+        api_prefix = os.getenv("PUBLIC_BASE_URL") or DM
+        if not api_prefix:
+            raise RuntimeError("PUBLIC_BASE_URL is required for API conversion")
+        api_prefix = api_prefix.rstrip("/")
         for i, (phone, session_path, json_path, tdata_dir) in enumerate(accounts, 1):
-            new_id = generate_id()
-            while new_id in used_ids:
-                new_id = generate_id()
-            used_ids.add(new_id)
-            new_session = os.path.join("acd", f"{new_id}.session")
-            shutil.copy2(session_path, new_session)
             json_config = {}
             if json_path and os.path.exists(json_path):
                 try:
@@ -534,7 +528,7 @@ async def process_conversion(update, context, zip_path, user_id, mode, manual_2f
                                 two_fa = sanitize_2fa(str(two_fa))
                     except Exception as e:
                         logger.debug(f"读取JSON失败 {json_path}: {e}")
-            api_data[new_id] = {
+            account_config = {
                 "phone": phone_number,
                 "two_fa": two_fa if two_fa else "",
                 "app_id": _app_id,
@@ -545,10 +539,18 @@ async def process_conversion(update, context, zip_path, user_id, mode, manual_2f
                 "system_vision": system_vision,
                 "lang_pack": lang_pack
             }
-            line = f"{phone_number} --- {api_prefix}/getcode?id={new_id}"
-            if two_fa:
-                line += f" (2FA: {two_fa})"
+            try:
+                created = store.create_account(session_path, account_config, user_id)
+            except Exception as exc:
+                logger.error("Account persistence failed: %s", type(exc).__name__)
+                store.operation_complete("convert_api", False)
+                continue
+            line = (
+                f"{phone_number} --- {api_prefix}/getcode?"
+                f"id={created['id']}&token={created['token']}"
+            )
             lines.append(line)
+            store.operation_complete("convert_api", True)
             if i % 5 == 0 or i == len(accounts):
                 try:
                     await progress_msg.edit_text(
@@ -558,17 +560,6 @@ async def process_conversion(update, context, zip_path, user_id, mode, manual_2f
                 except:
                     pass
             await asyncio.sleep(0.3)
-        json_path = os.path.join("acd", "api.json")
-        existing_data = {}
-        if os.path.exists(json_path):
-            try:
-                with open(json_path, 'r', encoding='utf-8') as f:
-                    existing_data = json.load(f)
-            except Exception as e:
-                logger.error(f"读取现有 api.json 失败: {e}")
-        existing_data.update(api_data)
-        with open(json_path, 'w', encoding='utf-8') as f:
-            json.dump(existing_data, f, indent=2, ensure_ascii=False)
         txt_path = os.path.join(tmp, "api_links.txt")
         with open(txt_path, 'w', encoding='utf-8') as f:
             f.write("\n".join(lines))

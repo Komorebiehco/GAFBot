@@ -20,7 +20,7 @@ load_dotenv()
 ACCOUNT_LOGIN_BACK = os.getenv("ACCOUNT_LOGIN_BACK")
 ADMIN_ID = os.getenv("ADMIN_ID")
 API_ID = int(os.getenv("TELEGRAM_APP_ID", "2040"))
-API_HASH = os.getenv("TELEGRAM_APP_HASH", "b18441a1ff607e10a989891a5462e627")
+API_HASH = os.environ["TELEGRAM_APP_HASH"]
 
 logger = logging.getLogger(__name__)
 

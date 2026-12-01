@@ -14,7 +14,10 @@ from telegram.ext import ContextTypes
 
 logger = logging.getLogger(__name__)
 
-UNPACK_TOOL_BACK = os.getenv("UNPACK_TOOL_BACK", "").replace('\\n', '\n')
+UNPACK_TOOL_BACK = (
+    os.getenv("UNPACK_TOOL_BACK")
+    or "<b>拆包工具</b>\n\n请上传包含 .session 文件的 ZIP 号包。"
+).replace('\\n', '\n')
 MAX_EXTRACT_SIZE = int(os.getenv("MK_TIME", 4)) * 1024 * 1024
 MAX_TASK_TIME = int(os.getenv("MK_LIST_TIME", "120").replace('S', ''))
 BACK_BUTTON_EMOJI_ID = "5877629862306385808"

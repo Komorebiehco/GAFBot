@@ -5,11 +5,14 @@ import json
 import time
 
 from okpay_sign import signed_request
+from supabase_store import store
 
 ORDER_TIMEOUT = 300
 
 
 def load_all_orders():
+    if store.configured:
+        return store.load_orders()
     file_path = 'orders.json'
     if os.path.exists(file_path):
         with open(file_path, 'r', encoding='utf-8') as f:
@@ -21,12 +24,24 @@ def load_all_orders():
 
 
 def save_all_orders(data):
+    if store.configured:
+        for order_id, order in data.items():
+            store.upsert_order(order_id, order)
+        return
     file_path = 'orders.json'
     with open(file_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
 
 
 def add_order(order_id, user_id, chat_id, created_time):
+    if store.configured:
+        store.upsert_order(order_id, {
+            'user_id': user_id,
+            'chat_id': chat_id,
+            'created_time': created_time,
+            'status': 'pending'
+        })
+        return
     orders = load_all_orders()
     orders[order_id] = {
         'user_id': user_id,
@@ -39,6 +54,9 @@ def add_order(order_id, user_id, chat_id, created_time):
 
 
 def remove_order(order_id):
+    if store.configured:
+        store.delete_order(order_id)
+        return True
     orders = load_all_orders()
     if order_id in orders:
         del orders[order_id]
@@ -64,8 +82,10 @@ def cleanup_expired_orders():
 
     for order_id in expired_orders:
         del orders[order_id]
+        if store.configured:
+            store.delete_order(order_id)
 
-    if expired_orders:
+    if expired_orders and not store.configured:
         save_all_orders(orders)
         logging.info(f"清理了 {len(expired_orders)} 个过期订单")
     return expired_orders
@@ -108,7 +128,7 @@ class OkayPay:
                 data=signed_data,
                 headers={'User-Agent': 'HTTP CLIENT'},
                 timeout=10,
-                verify=False
+                verify=True
             )
             result = response.json()
             logging.info(f"OKPay 创建支付链接结果: {result}")
@@ -135,7 +155,7 @@ class OkayPay:
                 url,
                 data=signed_data,
                 timeout=5,
-                verify=False,
+                verify=True,
                 proxies={'http': None, 'https': None}
             )
             result = response.json()
@@ -151,6 +171,8 @@ class OkayPay:
 
 
 def load_all_users():
+    if store.configured:
+        return store.load_users()
     file_path = 'users.json'
     if os.path.exists(file_path):
         with open(file_path, 'r', encoding='utf-8') as f:
@@ -162,6 +184,9 @@ def load_all_users():
 
 
 def save_all_users(data):
+    if store.configured:
+        store.save_users(data)
+        return
     file_path = 'users.json'
     with open(file_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=4)
