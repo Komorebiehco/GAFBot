@@ -61,7 +61,7 @@ def group_write_lock():
 def load_groups(store):
     store.require_configured()
     try:
-        raw = store._storage_request("GET", GROUPS_OBJECT, allow_missing=True)
+        raw = store._storage_request("GET", GROUPS_OBJECT, allow_missing=True, fresh=True)
         if raw is None:
             return {"version": 1, "revision": "0", "groups": [], "assignments": {}}
         saved = store._decrypt_json(raw.decode())

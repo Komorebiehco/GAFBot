@@ -174,7 +174,7 @@ class SupabaseStore:
     def _token_hash(token):
         return hashlib.sha256(token.encode()).hexdigest()
 
-    def _storage_request(self, method, object_path, data=None, allow_missing=False):
+    def _storage_request(self, method, object_path, data=None, allow_missing=False, fresh=False):
         self.require_configured()
         headers = {
             "apikey": self.key,
@@ -182,6 +182,11 @@ class SupabaseStore:
         }
         if method in ("POST", "PUT"):
             headers.update({"Content-Type": "application/octet-stream", "x-upsert": "true"})
+        read_options = {}
+        if method == "GET" and fresh:
+            # Private Storage responses can still be cached at the CDN edge.
+            headers["Cache-Control"] = "no-cache"
+            read_options["params"] = {"_fresh": secrets.token_hex(12)}
         path = "/".join(quote(part, safe="") for part in object_path.split("/"))
         response = self.http.request(
             method,
@@ -189,6 +194,7 @@ class SupabaseStore:
             headers=headers,
             data=data,
             timeout=30,
+            **read_options,
         )
         if not response.ok:
             if allow_missing and method == "GET" and response.status_code in (400, 404):
