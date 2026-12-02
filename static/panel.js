@@ -234,15 +234,16 @@ function groupOptions(selected = '') {
 }
 
 function renderGroupControls() {
+  const focused = groupFilter.contains(document.activeElement) ? document.activeElement.dataset.groupFilter : null;
   const counts = new Map([['', 0], ...state.accountGroups.groups.map(group => [group.id, 0])]);
   state.accounts.forEach(item => {const id = accountGroupId(item.id); counts.set(id, counts.get(id) + 1);});
   if (state.groupFilter !== 'all' && !counts.has(state.groupFilter)) state.groupFilter = 'all';
-  groupFilter.innerHTML = `<option value="all">全部账号 (${state.accounts.length})</option>` +
-    [{id: '', name: '未分组'}, ...state.accountGroups.groups].map(group =>
-      `<option value="${escapeHtml(group.id)}">${escapeHtml(group.name)} (${counts.get(group.id)})</option>`
-    ).join('');
-  groupFilter.value = state.groupFilter;
-  groupFilter.disabled = !state.groupsReady || groupBusy;
+  groupFilter.innerHTML = [{id: 'all', name: '全部账号'}, {id: '', name: '未分组'}, ...state.accountGroups.groups].map(group => {
+    const active = group.id === state.groupFilter;
+    const count = group.id === 'all' ? state.accounts.length : state.groupsReady ? counts.get(group.id) : '—';
+    return `<button type="button" class="group-filter${active ? ' active' : ''}" data-group-filter="${escapeHtml(group.id)}" aria-pressed="${active}" ${!state.groupsReady || groupBusy ? 'disabled' : ''}><span>${escapeHtml(group.name)}</span><strong>${count}</strong></button>`;
+  }).join('');
+  if (focused !== null) Array.from(groupFilter.children).find(button => button.dataset.groupFilter === focused)?.focus({preventScroll: true});
   document.querySelector('#manage-account-groups').disabled = !state.groupsReady || groupBusy;
   document.querySelector('#account-group-count').textContent = `当前 ${accountRows().length} / 总计 ${state.accounts.length}`;
 }
@@ -647,6 +648,7 @@ function renderTools() {
 }
 
 function render() {
+  document.querySelector('#nav-account-count').textContent = state.accounts.length || '';
   const overview = state.view === 'overview';
   const tools = state.view === 'tools';
   overviewView.hidden = !overview;
@@ -1807,11 +1809,17 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
   state.view = button.dataset.view;
   state.selected.clear();
   tableWrap.scrollLeft = 0;
-  document.querySelectorAll('.tab').forEach(item => item.classList.toggle('active', item === button));
+  document.querySelectorAll('.tab').forEach(item => {
+    item.classList.toggle('active', item === button);
+    if (item === button) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  });
   load();
 }));
-groupFilter.addEventListener('change', () => {
-  state.groupFilter = groupFilter.value;
+groupFilter.addEventListener('click', event => {
+  const button = event.target.closest('[data-group-filter]');
+  if (!button || button.disabled || !state.groupsReady || groupBusy) return;
+  state.groupFilter = button.dataset.groupFilter;
   state.selected.clear();
   renderAccounts();
 });

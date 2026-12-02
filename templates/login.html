@@ -6,11 +6,13 @@
   <title>GAFBot 管理登录</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+  <script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script>
 </head>
 <body class="login-body">
   <main class="login-shell">
     <section class="login-brand" aria-label="GAFBot">
-      <span class="brand-mark" aria-hidden="true">G</span>
+      <span class="brand-mark" aria-hidden="true"><i data-lucide="bot"></i></span>
       <h1>GAFBot <span>管理面板</span></h1>
     </section>
     <section class="login-form-wrap">
@@ -22,7 +24,7 @@
         <label>管理员密码
           <input id="admin-password" type="password" autocomplete="current-password" required autofocus>
         </label>
-        <button id="login-button" class="primary-button" type="submit">进入控制台<span aria-hidden="true"> →</span></button>
+        <button id="login-button" class="primary-button" type="submit">进入控制台<i data-lucide="arrow-right" aria-hidden="true"></i></button>
         <p id="login-message" class="form-message" role="status"></p>
       </form>
     </section>

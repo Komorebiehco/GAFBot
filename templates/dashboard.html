@@ -6,21 +6,22 @@
   <title>GAFBot 管理面板</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
 </head>
 <body class="panel-body" data-csrf="{{ csrf_token }}">
   <header class="header">
     <a class="brand" href="/" aria-label="GAFBot 管理面板">
       <span class="logo" aria-hidden="true"><i data-lucide="bot"></i></span>
-      <strong>GAFBot</strong><span class="brand-area">管理面板</span>
+      <span class="brand-copy"><strong>GAFBot</strong><span class="brand-area">账号管理工作台</span></span>
     </a>
     <nav class="nav tabs" aria-label="管理面板视图">
-      <button id="nav-overview" class="tab active" data-view="overview">总览</button>
-      <button id="nav-accounts" class="tab" data-view="accounts">账号</button>
-      <button id="nav-tools" class="tab" data-view="tools">Telegram 工具</button>
-      <button id="nav-capabilities" class="tab" data-view="capabilities">功能</button>
-      <button id="nav-proxies" class="tab" data-view="proxies">代理</button>
-      <button id="nav-audit" class="tab" data-view="audit">日志</button>
-      <button id="nav-users" class="tab" data-view="users">Bot 用户</button>
+      <button id="nav-overview" class="tab active" data-view="overview" aria-current="page"><i data-lucide="layout-dashboard"></i><span>总览</span></button>
+      <button id="nav-accounts" class="tab" data-view="accounts"><i data-lucide="contact-round"></i><span>账号管理</span><small id="nav-account-count"></small></button>
+      <button id="nav-tools" class="tab" data-view="tools"><i data-lucide="wrench"></i><span>Telegram 工具</span></button>
+      <button id="nav-capabilities" class="tab" data-view="capabilities"><i data-lucide="blocks"></i><span>功能中心</span></button>
+      <button id="nav-proxies" class="tab" data-view="proxies"><i data-lucide="network"></i><span>代理池</span></button>
+      <button id="nav-audit" class="tab" data-view="audit"><i data-lucide="scroll-text"></i><span>操作日志</span></button>
+      <button id="nav-users" class="tab" data-view="users"><i data-lucide="users-round"></i><span>Bot 用户</span></button>
     </nav>
     <div class="header-right">
       <span class="time" id="clock"></span>
@@ -190,10 +191,10 @@
       </div>
 
       <div id="account-group-bar" class="account-group-bar" hidden>
-        <label for="account-group-filter"><i data-lucide="folders" aria-hidden="true"></i><span>分组</span></label>
-        <select id="account-group-filter" disabled><option value="all">全部账号</option></select>
+        <div class="group-bar-heading"><span class="group-bar-label"><i data-lucide="folders" aria-hidden="true"></i>账号分组</span>
         <span id="account-group-count" class="muted" aria-live="polite"></span>
-        <button id="manage-account-groups" class="btn ghost command-button" type="button" disabled><i data-lucide="folder-cog"></i><span>管理分组</span></button>
+        <button id="manage-account-groups" class="btn ghost command-button" type="button" disabled><i data-lucide="folder-cog"></i><span>管理分组</span></button></div>
+        <div id="account-group-filter" class="group-filters" role="group" aria-label="按账号分组筛选"><button type="button" class="group-filter active" data-group-filter="all" aria-pressed="true" disabled><span>全部账号</span><strong>—</strong></button></div>
       </div>
       <div id="account-tools" class="toolbar">
         <div class="toolbar-filters">

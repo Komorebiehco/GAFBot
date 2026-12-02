@@ -2,6 +2,7 @@ const passwordInput = document.querySelector('#admin-password');
 const csrfToken = document.querySelector('#login-csrf').value;
 const loginButton = document.querySelector('#login-button');
 const message = document.querySelector('#login-message');
+window.lucide?.createIcons();
 
 async function login(payload) {
   const response = await fetch('/auth/login', {
