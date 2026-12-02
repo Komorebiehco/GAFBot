@@ -373,35 +373,56 @@
       <div class="dialog-actions"><button id="cancel-periodic-kick" type="button" class="btn ghost">取消</button><button id="save-periodic-kick" type="submit" class="btn primary">保存</button></div>
     </form>
   </dialog>
-  <dialog id="automation-dialog">
+  <dialog id="automation-dialog" aria-labelledby="automation-title" aria-describedby="automation-save-note">
     <form id="automation-form" method="dialog">
-      <div class="dialog-icon operation-dialog-icon"><i data-lucide="timer-reset"></i></div>
-      <h2>自动化任务设置</h2>
-      <p class="muted">保存后约 60 秒生效。</p>
-      <div class="automation-fields">
-        <label class="setting-toggle" for="auto-api-rotation">
-          <span><strong>API 自动轮换</strong><small>到期前 10 分钟换新，有效期 30 天；旧链接失效</small></span>
-          <input id="auto-api-rotation" type="checkbox" role="switch">
-        </label>
-        <label class="setting-toggle" for="auto-kick-devices">
-          <span><strong>自动踢设备总开关</strong><small>控制所有账号的周期任务，并控制新导入后的首次踢设备</small></span>
-          <input id="auto-kick-devices" type="checkbox" role="switch">
-        </label>
-        <label class="setting-toggle" for="auto-kick-retry">
-          <span><strong>踢设备失败自动重试</strong><small>只处理批量导入流水线中失败的踢设备任务</small></span>
-          <input id="auto-kick-retry" type="checkbox" role="switch">
-        </label>
-        <label class="setting-toggle" for="auto-proxy-check">
-          <span><strong>自动检测代理</strong><small>定时抽测已启用代理，连续两次连接失败后自动删除</small></span>
-          <input id="auto-proxy-check" type="checkbox" role="switch">
-        </label>
-        <label><span><strong>周期踢默认间隔</strong><small>账号未设置独立周期时使用此值</small></span><span class="number-control"><input id="periodic-kick-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
-        <label><span>失败后等待时间</span><span class="number-control"><input id="retry-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
-        <label><span>扫描周期</span><span class="number-control"><input id="scan-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
-        <label><span><strong>代理检测周期</strong><small>与踢设备扫描周期独立</small></span><span class="number-control"><input id="proxy-check-interval-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
-        <label><span><strong>每次抽样数量</strong><small>从启用且未过期的代理中随机抽取</small></span><span class="number-control"><input id="proxy-check-sample-size" type="number" min="1" max="50" step="1" required><em>条</em></span></label>
+      <header class="automation-dialog-header">
+        <div class="dialog-icon operation-dialog-icon"><i data-lucide="sliders-horizontal" aria-hidden="true"></i></div>
+        <div><h2 id="automation-title" tabindex="-1" autofocus>自动化任务设置</h2><p id="automation-save-note">保存后约 60 秒生效</p></div>
+        <button id="close-automation" class="automation-close" type="button" title="关闭设置" aria-label="关闭自动化任务设置"><i data-lucide="x" aria-hidden="true"></i></button>
+      </header>
+      <div class="automation-settings-body">
+        <section class="automation-task">
+          <label class="automation-task-toggle setting-toggle" for="auto-api-rotation">
+            <i data-lucide="refresh-cw" aria-hidden="true"></i>
+            <span><strong>API 自动轮换</strong><small>到期前 10 分钟换新，有效期 30 天；旧链接失效</small></span>
+            <input id="auto-api-rotation" type="checkbox" role="switch">
+          </label>
+        </section>
+        <section class="automation-task">
+          <label class="automation-task-toggle setting-toggle" for="auto-kick-devices">
+            <i data-lucide="monitor-x" aria-hidden="true"></i>
+            <span><strong>自动踢设备总开关</strong><small>控制账号周期任务，以及新导入后的首次踢设备</small></span>
+            <input id="auto-kick-devices" type="checkbox" role="switch">
+          </label>
+          <div class="automation-parameters">
+            <label for="periodic-kick-hours"><span>周期踢默认间隔</span><span class="number-control"><input id="periodic-kick-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
+            <p class="automation-parameter-note">账号未设置独立周期时使用此值</p>
+          </div>
+        </section>
+        <section class="automation-task">
+          <label class="automation-task-toggle setting-toggle" for="auto-kick-retry">
+            <i data-lucide="rotate-ccw" aria-hidden="true"></i>
+            <span><strong>踢设备失败自动重试</strong><small>仅处理批量导入流水线中失败的踢设备任务</small></span>
+            <input id="auto-kick-retry" type="checkbox" role="switch">
+          </label>
+          <div class="automation-parameters">
+            <label for="retry-hours"><span>失败后等待</span><span class="number-control"><input id="retry-hours" type="number" min="1" max="168" step="1" required><em>小时</em></span></label>
+            <label for="scan-minutes"><span>扫描周期</span><span class="number-control"><input id="scan-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
+          </div>
+        </section>
+        <section class="automation-task">
+          <label class="automation-task-toggle setting-toggle" for="auto-proxy-check">
+            <i data-lucide="network" aria-hidden="true"></i>
+            <span><strong>自动检测代理</strong><small>抽测已启用且未过期的代理，连续两次连接失败后删除</small></span>
+            <input id="auto-proxy-check" type="checkbox" role="switch">
+          </label>
+          <div class="automation-parameters">
+            <label for="proxy-check-interval-minutes"><span>检测周期</span><span class="number-control"><input id="proxy-check-interval-minutes" type="number" min="1" max="1440" step="1" required><em>分钟</em></span></label>
+            <label for="proxy-check-sample-size"><span>每次抽样</span><span class="number-control"><input id="proxy-check-sample-size" type="number" min="1" max="50" step="1" required><em>条</em></span></label>
+          </div>
+        </section>
       </div>
-      <div class="dialog-actions"><button id="cancel-automation" type="button" class="btn ghost">取消</button><button id="save-automation" type="submit" class="btn primary">保存设置</button></div>
+      <footer class="dialog-actions"><button id="cancel-automation" type="button" class="btn ghost">取消</button><button id="save-automation" type="submit" class="btn primary">保存设置</button></footer>
     </form>
   </dialog>
   <dialog id="import-dialog">

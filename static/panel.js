@@ -499,12 +499,12 @@ function renderCapabilities() {
     const status = dependencyOff && item.enabled ? '已暂停' : item.enabled ? '已启用' : '已关闭';
     const detail = dependencyOff ? item.detail + '；关联工具已关闭' : item.detail;
     const surface = automatic ? '后台任务' : item.surface === 'panel' ? '网页' : item.surface === 'bot' ? 'Bot' : '网页 · Bot';
-    return `<article class="control-row ${item.enabled ? '' : 'is-disabled'}" data-category="${escapeHtml(item.group)}"><span class="control-icon"><i data-lucide="${escapeHtml(item.icon || 'blocks')}" aria-hidden="true"></i></span><div class="control-copy"><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(detail)}</small><small class="control-surface">${surface}</small></div><div class="control-actions"><label class="setting-toggle"><input type="checkbox" role="switch" data-control-kind="${automatic ? 'automation' : 'feature'}" data-control-key="${escapeHtml(item.key)}" aria-label="${escapeHtml(item.label)}" ${item.enabled ? 'checked' : ''} ${capabilityBusy || !capabilitiesReady ? 'disabled' : ''}><span>${status}</span></label><button type="button" class="control-open" data-open-feature="${automatic ? 'automation' : escapeHtml(item.key)}" title="${automatic ? '配置参数' : '打开' + escapeHtml(item.label)}" aria-label="${automatic ? '配置' + escapeHtml(item.label) : '打开' + escapeHtml(item.label)}" ${capabilityBusy || !capabilitiesReady || (!automatic && !item.enabled) ? 'disabled' : ''}><i data-lucide="${automatic ? 'sliders-horizontal' : 'arrow-up-right'}" aria-hidden="true"></i></button></div></article>`;
+    return `<article class="control-row ${item.enabled ? '' : 'is-disabled'}" data-category="${escapeHtml(item.group)}"><span class="control-icon"><i data-lucide="${escapeHtml(item.icon || 'blocks')}" aria-hidden="true"></i></span><div class="control-copy"><div class="control-name"><strong>${escapeHtml(item.label)}</strong><span class="control-surface">${surface}</span></div><small>${escapeHtml(detail)}</small></div><div class="control-actions"><label class="setting-toggle"><input type="checkbox" role="switch" data-control-kind="${automatic ? 'automation' : 'feature'}" data-control-key="${escapeHtml(item.key)}" aria-label="${escapeHtml(item.label)}" ${item.enabled ? 'checked' : ''} ${capabilityBusy || !capabilitiesReady ? 'disabled' : ''}><span>${status}</span></label><button type="button" class="control-open" data-open-feature="${automatic ? 'automation' : escapeHtml(item.key)}" title="${automatic ? '配置参数' : '打开' + escapeHtml(item.label)}" aria-label="${automatic ? '配置' + escapeHtml(item.label) : '打开' + escapeHtml(item.label)}" ${capabilityBusy || !capabilitiesReady || (!automatic && !item.enabled) ? 'disabled' : ''}><i data-lucide="${automatic ? 'sliders-horizontal' : 'arrow-up-right'}" aria-hidden="true"></i></button></div></article>`;
   };
-  document.querySelector('#capability-content').innerHTML = controlGroups.slice(1).map(([key,label]) => {
+  document.querySelector('#capability-content').innerHTML = controlGroups.slice(1).map(([key,label,icon]) => {
     if (capabilityGroup !== 'all' && capabilityGroup !== key) return '';
     const items = all.filter(item => item.group === key && (item.label + ' ' + item.detail).toLocaleLowerCase().includes(query));
-    return items.length ? `<section class="control-section"><div class="control-section-heading"><h2>${label}</h2><span>${items.length} 项</span></div><div class="control-list">${items.map(row).join('')}</div></section>` : '';
+    return items.length ? `<section class="control-section"><div class="control-section-heading"><i data-lucide="${icon}" aria-hidden="true"></i><h2>${label}</h2><span>${items.filter(item => item.enabled).length} / ${items.length} 已开启</span></div><div class="control-list">${items.map(row).join('')}</div></section>` : '';
   }).join('') || '<div class="empty-state">没有匹配的功能</div>';
   refreshIcons();
 }
@@ -1970,7 +1970,12 @@ document.querySelector('#import-mode').addEventListener('change', event => {
 document.querySelector('#cancel-import').addEventListener('click', () => importDialog.close());
 importForm.addEventListener('submit', submitImport);
 configureAutomation.addEventListener('click', openAutomationSettings);
-document.querySelector('#cancel-automation').addEventListener('click', () => automationDialog.close('cancel'));
+function dismissAutomationSettings() {
+  if (!saveAutomation.disabled) automationDialog.close('cancel');
+}
+document.querySelector('#cancel-automation').addEventListener('click', dismissAutomationSettings);
+document.querySelector('#close-automation').addEventListener('click', dismissAutomationSettings);
+automationDialog.addEventListener('cancel', event => {if (saveAutomation.disabled) event.preventDefault();});
 let automationBackdropPress = false;
 function isAutomationBackdrop(event) {
   const bounds = automationDialog.getBoundingClientRect();
