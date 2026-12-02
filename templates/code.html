@@ -1,7 +1,17 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Telegram 验证码</title><link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}"><script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script><script src="{{ url_for('static', filename='code-page.js') }}" defer></script></head>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram 验证码</title><meta name="color-scheme" content="light dark">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='code-page.js') }}" defer></script>
+</head>
 <body class="code-body" data-status="{{ result.status }}" data-code-expires="{{ result.code_expires_at or '' }}">
+  <div class="theme-floating">{% include 'theme_toggle.html' %}</div>
   {% set messages = {
     'ready': ('已收到验证码', '验证码仅用于本次登录'),
     'waiting': ('等待新验证码', '账号已连接，最近 10 分钟暂无登录验证码'),

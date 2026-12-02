@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GAFBot 管理登录</title>
+  <meta name="color-scheme" content="light dark">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
   <script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script>
 </head>
 <body class="login-body">
+  <div class="theme-floating">{% include 'theme_toggle.html' %}</div>
   <main class="login-shell">
     <section class="login-brand" aria-label="GAFBot">
       <span class="brand-mark" aria-hidden="true"><i data-lucide="bot"></i></span>
