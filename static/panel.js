@@ -1971,6 +1971,25 @@ document.querySelector('#cancel-import').addEventListener('click', () => importD
 importForm.addEventListener('submit', submitImport);
 configureAutomation.addEventListener('click', openAutomationSettings);
 document.querySelector('#cancel-automation').addEventListener('click', () => automationDialog.close('cancel'));
+let automationBackdropPress = false;
+function isAutomationBackdrop(event) {
+  const bounds = automationDialog.getBoundingClientRect();
+  return event.target === automationDialog && (
+    event.clientX < bounds.left || event.clientX > bounds.right ||
+    event.clientY < bounds.top || event.clientY > bounds.bottom
+  );
+}
+automationDialog.addEventListener('pointerdown', event => {
+  automationBackdropPress = event.isPrimary && event.button === 0 && isAutomationBackdrop(event);
+});
+automationDialog.addEventListener('pointercancel', () => {automationBackdropPress = false;});
+automationDialog.addEventListener('close', () => {automationBackdropPress = false;});
+automationDialog.addEventListener('click', event => {
+  // Both ends must stay on the backdrop so dragging out of a field does not dismiss it.
+  const dismiss = automationBackdropPress && isAutomationBackdrop(event);
+  automationBackdropPress = false;
+  if (dismiss && !saveAutomation.disabled) automationDialog.close('cancel');
+});
 automationForm.addEventListener('submit', submitAutomationSettings);
 document.querySelector('#refresh').addEventListener('click', load);
 document.querySelector('#workspace-refresh').addEventListener('click', load);
