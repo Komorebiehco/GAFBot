@@ -76,6 +76,8 @@ def schedule_kick_retry(account_ids):
 
 
 async def change_two_fa(account_id, new_two_fa, actor):
+    from feature_controls import require_features
+    await asyncio.to_thread(require_features, store, "change_2fa")
     from xiugai2fa import check_session_2fa
 
     store.account_operation_start(account_id, "two_fa", "正在修改 2FA")
@@ -134,6 +136,8 @@ async def change_two_fa(account_id, new_two_fa, actor):
 
 
 async def kick_account(account_id, actor, auto_retry=False, source="telegram_batch"):
+    from feature_controls import require_features
+    await asyncio.to_thread(require_features, store, "kick_devices")
     from tishebei import check_session_kick
 
     store.account_operation_start(

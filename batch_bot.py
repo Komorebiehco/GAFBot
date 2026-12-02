@@ -19,7 +19,7 @@ from batch_service import (
     summary,
 )
 from proxy_pool import sample_test_and_prune
-from supabase_store import store
+from supabase_store import StoreError, store
 
 
 logger = logging.getLogger(__name__)
@@ -144,8 +144,10 @@ async def handle_batch_2fa_input(update: Update, context: ContextTypes.DEFAULT_T
 async def run_pipeline(update, context, progress_message, account_ids, new_two_fa):
     actor = str(update.effective_user.id)
     try:
+        from feature_controls import load_features
+        enabled = (await asyncio.to_thread(load_features, store))["enabled"]
         two_fa_results = []
-        if new_two_fa:
+        if new_two_fa and enabled["change_2fa"]:
             async def two_fa_progress(index, total, _result):
                 await progress_message.edit_text(f"正在修改 2FA：{index}/{total}")
 
@@ -155,6 +157,7 @@ async def run_pipeline(update, context, progress_message, account_ids, new_two_f
             await progress_message.edit_text(f"正在踢除其他设备：{index}/{total}")
 
         settings = automation_settings()
+        settings["auto_kick_devices"] = settings["auto_kick_devices"] and enabled["kick_devices"]
         kick_results = []
         if settings["auto_kick_devices"]:
             kick_results = await run_kick(account_ids, actor, kick_progress)
@@ -190,6 +193,9 @@ async def cmd_kickall(update: Update, context: ContextTypes.DEFAULT_TYPE):
     actor = str(update.effective_user.id)
     if actor not in ADMIN_IDS:
         await update.message.reply_text("仅管理员可用。")
+        return
+    from feature_controls import bot_feature_allowed
+    if not await bot_feature_allowed(update, "kick_devices"):
         return
     account_ids = pending_kick_account_ids(force=True)
     if not account_ids:
@@ -229,6 +235,12 @@ async def auto_retry_job(context: ContextTypes.DEFAULT_TYPE):
     if not periodic_enabled and not retry_enabled:
         LAST_AUTO_RETRY_SCAN = 0.0
         logger.info("Automatic kick scheduling is disabled")
+        return
+    from feature_controls import FeatureDisabled, require_features
+    try:
+        await asyncio.to_thread(require_features, store, "kick_devices")
+    except (FeatureDisabled, StoreError):
+        logger.info("Automatic kick paused by feature settings")
         return
     if AUTO_JOB_RUNNING:
         logger.info("Automatic kick scan skipped because the previous scan is still running")

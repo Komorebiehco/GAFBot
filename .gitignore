@@ -13,6 +13,7 @@ orders.json
 proxy.txt
 .proxy.txt.*
 .account-groups.lock
+.feature-settings.lock
 api.json
 accounts_state.json
 *.enc

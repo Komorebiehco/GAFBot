@@ -245,7 +245,7 @@ class SupabaseStore:
         if not self.configured:
             return settings
         try:
-            encrypted = self._storage_request("GET", self.AUTOMATION_SETTINGS_OBJECT)
+            encrypted = self._storage_request("GET", self.AUTOMATION_SETTINGS_OBJECT, fresh=strict)
             saved = self._decrypt_json(encrypted.decode())
         except (StoreError, InvalidToken, UnicodeDecodeError, ValueError, TypeError, json.JSONDecodeError):
             if strict:

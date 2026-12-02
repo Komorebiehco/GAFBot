@@ -60,6 +60,8 @@ from batch_bot import (
     handle_batch_import_document,
     show_batch_import_menu,
 )
+from feature_controls import bot_feature_allowed, callback_feature, load_features
+from supabase_store import StoreError, store
 load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN")
 RAW_MESSAGE = os.getenv("START_MESSAGE")
@@ -202,6 +204,47 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await user_queues[user_id].put(('document', update, context))
     await ensure_queue_processor(user_id)
 
+
+def pending_feature(user_id, context, document=False):
+    state = user_states.get(user_id)
+    if context.user_data.get("batch_state") == ("waiting_zip" if document else "waiting_2fa"):
+        return "batch_import"
+    if state == "waiting_qr_login" or (not document and user_id in user_qr_handlers):
+        return "account_login"
+    recovery = user_recovery_states.get(user_id, {})
+    if recovery.get("state") == ("waiting_zip" if document else "waiting_2fa"):
+        return "prevent_recovery"
+    if document and user_id in user_ban_states:
+        return "check_ban"
+    if "2fa_state" in context.user_data and (not document or context.user_data["2fa_state"] == "waiting_2fa_zip"):
+        return "change_2fa"
+    if document and user_convert_states.get(user_id, {}).get("waiting_zip"):
+        return "format_convert"
+    if user_api_states.get(user_id, {}).get("waiting_zip" if document else "waiting_2fa"):
+        return "convert_api"
+    if document and user_clean_states.get(user_id, {}).get("waiting_zip"):
+        return "clean_account"
+    if user_unpack_states.get(user_id, {}).get("waiting_zip" if document else "waiting_format"):
+        return "unpack_tool"
+    if document and user_passkey_states.get(user_id, {}).get("waiting_zip"):
+        return "passkey"
+    states = {"waiting_destroy_zip": "destroy_session", "waiting_regtime_zip": "regtime",
+              "waiting_shaihuo": "check_active", "waiting_merge_packs": "merge_packs",
+              "waiting_phone": "account_login", "waiting_code": "account_login", "waiting_2fa": "account_login"}
+    if state in states:
+        return states[state]
+    if document:
+        if state == "waiting_kick_zip" or user_id in user_kick_states:
+            return "kick_devices"
+        if state == "waiting_bidirectional_zip" or user_id in user_bidirectional_states:
+            return "bidirectional_test"
+        if user_privacy_states.get(user_id, {}).get("waiting_zip"):
+            return "privacy_config"
+        if state == "waiting_material_zip" or user_id in user_material_states:
+            return "check_material"
+    return None
+
+
 async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     user_id = str(query.from_user.id)
@@ -221,6 +264,9 @@ async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_
 
     if data == "back_to_main":
         await start(update, context)
+        return
+
+    if not await bot_feature_allowed(update, callback_feature(data)):
         return
 
     if data == "check_active":
@@ -390,6 +436,8 @@ async def process_button_callback(update: Update, context: ContextTypes.DEFAULT_
 async def process_handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     text = update.message.text
+    if not await bot_feature_allowed(update, pending_feature(user_id, context)):
+        return
     if context.user_data.get("batch_state") == "waiting_2fa":
         await handle_batch_2fa_input(update, context)
         return
@@ -474,6 +522,8 @@ async def process_handle_message(update: Update, context: ContextTypes.DEFAULT_T
 async def process_handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     state = user_states.get(user_id)
+    if not await bot_feature_allowed(update, pending_feature(user_id, context, document=True)):
+        return
 
     if context.user_data.get("batch_state") == "waiting_zip":
         await handle_batch_import_document(update, context)
@@ -688,6 +738,8 @@ async def set_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     if user_id not in ADMIN_IDS:
         return
+    if not await bot_feature_allowed(update, "vip_management"):
+        return
 
     if not context.args:
         await update.message.reply_text("用法: /vip 用户ID")
@@ -707,6 +759,8 @@ async def remove_vip(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     if user_id not in ADMIN_IDS:
         return
+    if not await bot_feature_allowed(update, "vip_management"):
+        return
     if not context.args:
         await update.message.reply_text("用法: /unvip 用户ID")
         return
@@ -725,6 +779,8 @@ async def broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     if user_id not in ADMIN_IDS:
         return
+    if not await bot_feature_allowed(update, "broadcast"):
+        return
     global broadcast_message, broadcast_users
     broadcast_message = None
     data = load_all_users()
@@ -735,6 +791,8 @@ async def broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_broadcast_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user_id = str(update.effective_user.id)
     if user_id not in ADMIN_IDS or not context.user_data.get("awaiting_broadcast"):
+        return
+    if not await bot_feature_allowed(update, "broadcast"):
         return
     global broadcast_message, broadcast_users
     broadcast_message = update.message
@@ -835,6 +893,13 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [btn("注册时间", "check_regtime", "5900104897885376843")],
             [btn("批量导入流水线", "batch_import", "5942826671290715541")],
         ]
+        try:
+            enabled = (await asyncio.to_thread(load_features, store))["enabled"]
+            keyboard = [[button for button in row if enabled.get(callback_feature(button["callback_data"]), True)] for row in keyboard]
+            keyboard = [row for row in keyboard if row]
+        except StoreError:
+            await message.reply_text("功能设置暂不可用，请稍后重新打开菜单。")
+            return
         
         for i in range(1, 4):
             ads_str = os.getenv(f"ADS_{i}")

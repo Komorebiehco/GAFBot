@@ -10,29 +10,35 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='control-center.css') }}">
   <script src="{{ url_for('static', filename='vendor/lucide-0.468.0/lucide.min.js') }}" defer></script>
 </head>
 <body class="login-body">
-  <div class="theme-floating">{% include 'theme_toggle.html' %}</div>
+  <header class="login-topbar">
+    <a class="login-identity" href="/login" aria-label="GAFBot 登录"><span class="login-emblem"><i data-lucide="bot" aria-hidden="true"></i></span><span><strong>GAFBot</strong><small>账号管理工作台</small></span></a>
+    <div class="login-top-actions"><span>管理员入口</span>{% include 'theme_toggle.html' %}</div>
+  </header>
   <main class="login-shell">
-    <section class="login-brand" aria-label="GAFBot">
-      <span class="brand-mark" aria-hidden="true"><i data-lucide="bot"></i></span>
-      <h1>GAFBot <span>管理面板</span></h1>
-    </section>
+    <div class="login-card-top"><span class="login-access-icon"><i data-lucide="fingerprint" aria-hidden="true"></i></span>
+      <span id="login-status" class="sync-pill" data-phase="idle" role="status" aria-live="polite">
+        <svg class="sync-symbol" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle class="idle" cx="10" cy="10" r="3"/><circle class="loading" cx="10" cy="10" r="7"/><path class="ready" d="m4 10 4 4 8-8" pathLength="1"/><path class="error" d="m6 6 8 8m0-8-8 8"/></svg><span class="sync-text">待验证</span>
+      </span>
+    </div>
+    <div class="login-heading"><span class="login-kicker">GAFBot Console</span><h1>登录工作台</h1><p>欢迎回来，管理员。</p></div>
     <section class="login-form-wrap">
       <form id="login-form" class="login-form">
-        <div>
-          <h2>管理员登录</h2>
-        </div>
         <input id="login-csrf" type="hidden" value="{{ csrf_token }}">
-        <label>管理员密码
-          <input id="admin-password" type="password" autocomplete="current-password" required autofocus>
-        </label>
-        <button id="login-button" class="primary-button" type="submit">进入控制台<i data-lucide="arrow-right" aria-hidden="true"></i></button>
-        <p id="login-message" class="form-message" role="status"></p>
+        <div class="login-password-field"><label for="admin-password">管理员密码</label>
+          <div class="password-input-wrap"><i data-lucide="lock-keyhole" aria-hidden="true"></i><input id="admin-password" type="password" autocomplete="current-password" placeholder="输入管理员密码" aria-describedby="login-message login-caps" required autofocus><button id="toggle-password" type="button" aria-label="显示密码" aria-pressed="false" title="显示密码"><i data-lucide="eye" class="password-eye" aria-hidden="true"></i><i data-lucide="eye-off" class="password-eye-off" aria-hidden="true"></i></button></div>
+          <span id="login-caps" hidden>大写锁定已开启</span>
+        </div>
+        <button id="login-button" class="primary-button" type="submit"><span id="login-button-text">进入控制台</span><i data-lucide="arrow-right" aria-hidden="true"></i></button>
+        <p id="login-message" class="form-message" role="alert" aria-live="polite"></p>
       </form>
     </section>
+    <footer class="login-card-footer"><span><i data-lucide="shield-check" aria-hidden="true"></i>仅限管理员访问</span><i data-lucide="key-round" aria-hidden="true"></i></footer>
   </main>
+  <footer class="login-page-footer"><span>GAFBot</span><span>账号 · 工具 · 自动化</span></footer>
   <script src="{{ url_for('static', filename='login.js') }}" defer></script>
 </body>
 </html>

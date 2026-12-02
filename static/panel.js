@@ -44,6 +44,10 @@ const proxySearch = document.querySelector('#proxy-search');
 const proxyPageInfo = document.querySelector('#proxy-page-info');
 const auditLog = document.querySelector('#audit-log');
 const capabilitiesSummary = document.querySelector('#capabilities-summary');
+let capabilityGroup = 'all';
+let capabilityBusy = false;
+let capabilitiesReady = false;
+const controlGroups = [['all', '全部功能', 'blocks'], ['automation', '自动任务', 'timer'], ['accounts', '账号管理', 'contact-round'], ['security', '安全与隐私', 'shield-check'], ['files', '文件工具', 'files'], ['admin', 'Bot 管理', 'users']];
 const configureAutomation = document.querySelector('#configure-automation');
 const automationDialog = document.querySelector('#automation-dialog');
 const automationForm = document.querySelector('#automation-form');
@@ -448,6 +452,7 @@ async function submitAutomationSettings(event) {
   event.preventDefault();
   if (!automationForm.reportValidity()) return;
   const payload = {
+    revision: state.capabilities.automation_revision,
     auto_kick_devices: autoKickDevices.checked,
     auto_kick_retry: autoKickRetry.checked,
     auto_proxy_check: autoProxyCheck.checked,
@@ -475,16 +480,91 @@ async function submitAutomationSettings(event) {
 
 function renderCapabilities() {
   const features = state.capabilities.features || [];
-  const groups = [
-    ['bot + panel', 'Bot 与网页均可用'],
-    ['panel', '网页管理面板'],
-    ['bot', 'Telegram Bot']
-  ];
-  capabilitiesSummary.innerHTML = `<div class="capability-groups">${groups.map(([surface, label]) => {
-    const items = features.filter(item => item.surface === surface);
-    if (!items.length) return '';
-    return `<section class="capability-group"><div class="capability-title"><strong>${label}</strong><span>${items.length} 项</span></div><div class="capability-grid">${items.map(item => { const enabled = item.enabled !== false; return `<article class="capability-item"><div class="capability-icon"><i data-lucide="${enabled ? 'check' : 'minus'}"></i></div><div><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(item.detail)}</small></div><span class="badge ${enabled ? 'ok' : 'pending'}">${enabled ? '已启用' : '未启用'}</span></article>`; }).join('')}</div></section>`;
-  }).join('')}</div>`;
+  const a = state.capabilities.automation || {};
+  const enabledCount = features.filter(item => item.enabled).length;
+  document.querySelector('#capability-counts').innerHTML = `<span><strong>${enabledCount}</strong>已启用</span><span>${features.length - enabledCount} 已关闭</span><span>${features.length} 项工具</span>`;
+  document.querySelector('#capability-filters').innerHTML = controlGroups.map(([key,label,icon]) => `<button type="button" data-control-group="${key}" class="${capabilityGroup === key ? 'active' : ''}" aria-pressed="${capabilityGroup === key}"><i data-lucide="${icon}" aria-hidden="true"></i>${label}</button>`).join('');
+  document.querySelector('#capability-refresh').disabled = capabilityBusy;
+  const automations = [
+    {key:'auto_api_rotation', label:'API 自动轮换', detail:'到期前 10 分钟换新，有效期 30 天', icon:'refresh-cw', dependency:'convert_api'},
+    {key:'auto_kick_devices', label:'自动踢设备', detail:`导入后执行；已开启账号按 ${a.periodic_kick_hours || 24} 小时间隔运行`, icon:'monitor-x', dependency:'kick_devices'},
+    {key:'auto_kick_retry', label:'踢设备失败重试', detail:`失败后等待 ${a.retry_hours || 12} 小时，每 ${Math.round((a.retry_interval_seconds || 1800) / 60)} 分钟扫描`, icon:'rotate-ccw', dependency:'kick_devices'},
+    {key:'auto_proxy_check', label:'代理自动检测与清理', detail:`每 ${a.proxy_check_interval_minutes || 30} 分钟抽测 ${a.proxy_check_sample_size || 50} 条`, icon:'network'}
+  ].map(item => ({...item, enabled:a[item.key] === true, group:'automation', surface:'后台任务'}));
+  const query = document.querySelector('#capability-search').value.trim().toLocaleLowerCase();
+  const all = [...automations, ...features];
+  const row = item => {
+    const automatic = item.group === 'automation';
+    const dependencyOff = automatic && features.some(feature => feature.key === item.dependency && !feature.enabled);
+    const status = dependencyOff && item.enabled ? '已暂停' : item.enabled ? '已启用' : '已关闭';
+    const detail = dependencyOff ? item.detail + '；关联工具已关闭' : item.detail;
+    const surface = automatic ? '后台任务' : item.surface === 'panel' ? '网页' : item.surface === 'bot' ? 'Bot' : '网页 · Bot';
+    return `<article class="control-row ${item.enabled ? '' : 'is-disabled'}" data-category="${escapeHtml(item.group)}"><span class="control-icon"><i data-lucide="${escapeHtml(item.icon || 'blocks')}" aria-hidden="true"></i></span><div class="control-copy"><strong>${escapeHtml(item.label)}</strong><small>${escapeHtml(detail)}</small><small class="control-surface">${surface}</small></div><div class="control-actions"><label class="setting-toggle"><input type="checkbox" role="switch" data-control-kind="${automatic ? 'automation' : 'feature'}" data-control-key="${escapeHtml(item.key)}" aria-label="${escapeHtml(item.label)}" ${item.enabled ? 'checked' : ''} ${capabilityBusy || !capabilitiesReady ? 'disabled' : ''}><span>${status}</span></label><button type="button" class="control-open" data-open-feature="${automatic ? 'automation' : escapeHtml(item.key)}" title="${automatic ? '配置参数' : '打开' + escapeHtml(item.label)}" aria-label="${automatic ? '配置' + escapeHtml(item.label) : '打开' + escapeHtml(item.label)}" ${capabilityBusy || !capabilitiesReady || (!automatic && !item.enabled) ? 'disabled' : ''}><i data-lucide="${automatic ? 'sliders-horizontal' : 'arrow-up-right'}" aria-hidden="true"></i></button></div></article>`;
+  };
+  document.querySelector('#capability-content').innerHTML = controlGroups.slice(1).map(([key,label]) => {
+    if (capabilityGroup !== 'all' && capabilityGroup !== key) return '';
+    const items = all.filter(item => item.group === key && (item.label + ' ' + item.detail).toLocaleLowerCase().includes(query));
+    return items.length ? `<section class="control-section"><div class="control-section-heading"><h2>${label}</h2><span>${items.length} 项</span></div><div class="control-list">${items.map(row).join('')}</div></section>` : '';
+  }).join('') || '<div class="empty-state">没有匹配的功能</div>';
+  refreshIcons();
+}
+
+async function changeCapability(input) {
+  if (capabilityBusy || !capabilitiesReady) return;
+  const key = input.dataset.controlKey;
+  const enabled = input.checked;
+  const kind = input.dataset.controlKind;
+  const feedback = document.querySelector('#capability-feedback');
+  capabilityBusy = true;
+  ++viewRequest;
+  feedback.classList.remove('error'); feedback.textContent = '正在保存...';
+  renderCapabilities();
+  try {
+    const result = await api(kind === 'feature' ? `/api/features/${encodeURIComponent(key)}` : '/api/automation/settings', {
+      method: 'PATCH', body: JSON.stringify(kind === 'feature' ? {enabled, revision:state.capabilities.feature_revision} : {[key]:enabled, revision:state.capabilities.automation_revision})
+    });
+    if (result.automation) result.automation = {...state.capabilities.automation, ...result.automation};
+    Object.assign(state.capabilities, result);
+    feedback.textContent = enabled ? '已启用，设置已保存' : '已关闭，设置已保存';
+  } catch (error) {
+    feedback.classList.add('error'); feedback.textContent = error.message;
+    try { state.capabilities = await api('/api/capabilities'); }
+    catch { capabilitiesReady = false; feedback.textContent += '；无法确认当前状态，请刷新'; }
+  } finally {
+    capabilityBusy = false;
+    renderCapabilities();
+    capabilitiesSummary.querySelector(`[data-control-key="${key}"]`)?.focus();
+  }
+}
+
+async function navigateToView(view) {
+  if (capabilityBusy) return notify('正在保存功能设置，请稍后切换页面');
+  state.view = view;
+  state.selected.clear();
+  tableWrap.scrollLeft = 0;
+  document.querySelectorAll('.tab').forEach(item => {
+    const active = item.dataset.view === view;
+    item.classList.toggle('active', active);
+    if (active) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+  });
+  await load();
+}
+
+async function openCapability(key) {
+  if (capabilityBusy) return;
+  if (key === 'automation') return openAutomationSettings();
+  if (!state.capabilities.features?.find(item => item.key === key)?.enabled) return;
+  if (key === 'batch_import') {await navigateToView('accounts'); importButton.click(); return;}
+  if (key === 'check_active') {await navigateToView('accounts'); checkAllButton.focus(); return;}
+  if (key === 'vip_management') {await navigateToView('users'); return;}
+  await navigateToView('tools');
+  const account = {change_2fa:'two_fa',kick_devices:'kick',prevent_recovery:'prevent_recovery',privacy_config:'privacy',convert_api:'current_api',bidirectional_test:'bidirectional',check_material:'material',clean_account:'clean',destroy_session:'destroy',passkey:'passkey_create',okpay_balance:'okpay',export_session:'export_material'}[key];
+  const file = {merge_packs:'merge',unpack_tool:'unpack',format_convert:'session_to_tdata',check_ban:'check_ban',regtime:'regtime'}[key];
+  let target;
+  if (account) {target = document.querySelector('#account-tool'); target.value = account; updateAccountToolOptions();}
+  else if (file) {target = document.querySelector('#file-tool'); target.value = file; updateFileToolOptions();}
+  else target = document.querySelector(key === 'broadcast' ? '#broadcast-message' : '#phone-login-phone');
+  target.scrollIntoView({block:'center', behavior:'instant'}); target.focus({preventScroll:true});
 }
 
 function renderUsers() {
@@ -676,8 +756,8 @@ function render() {
   proxySummary.hidden = !proxies;
   capabilitiesSummary.hidden = !capabilities;
   auditLog.hidden = !audit;
-  document.querySelector('#view-title').textContent = {accounts: '账号列表', capabilities: '已有功能', proxies: '代理池', audit: '操作日志', users: 'Bot 用户'}[state.view];
-  document.querySelector('#view-subtitle').textContent = {accounts: '检查会话状态、编辑备注，并查看每个账号的处理结果。', capabilities: '显示当前已经启用或正在使用的 Bot 与网页能力。', proxies: '管理 Telegram 账号任务随机使用的持久化代理池。', audit: '显示管理面板的安全审计记录。', users: '管理使用机器人的 Telegram 用户和 VIP 权限。'}[state.view];
+  document.querySelector('#view-title').textContent = {accounts: '账号列表', capabilities: '功能中心', proxies: '代理池', audit: '操作日志', users: 'Bot 用户'}[state.view];
+  document.querySelector('#view-subtitle').textContent = {accounts: '检查会话状态、编辑备注，并查看每个账号的处理结果。', capabilities: '关闭后拦截新请求；自动任务在下次执行时检查。', proxies: '管理 Telegram 账号任务随机使用的持久化代理池。', audit: '显示管理面板的安全审计记录。', users: '管理使用机器人的 Telegram 用户和 VIP 权限。'}[state.view];
   if (state.view === 'accounts') renderAccounts();
   if (state.view === 'users') renderUsers();
   if (state.view === 'audit') renderAudit();
@@ -688,6 +768,7 @@ function render() {
 
 let viewRequest = 0;
 async function load() {
+  if (capabilityBusy) return;
   const request = ++viewRequest;
   const view = state.view;
   if (view === 'accounts') {state.groupsReady = false; renderGroupControls();}
@@ -727,6 +808,9 @@ async function load() {
       const result = await api('/api/capabilities');
       if (request !== viewRequest) return;
       state.capabilities = result;
+      capabilitiesReady = true;
+      document.querySelector('#capability-feedback').textContent = '';
+      document.querySelector('#capability-feedback').classList.remove('error');
     } else if (state.view === 'proxies') {
       const [result, automation] = await Promise.all([api('/api/proxies'), api('/api/proxies/automation').catch(() => ({status: 'unavailable'}))]);
       if (request !== viewRequest) return;
@@ -753,6 +837,11 @@ async function load() {
       auditLog.innerHTML = `<div class="empty-state error-state">无法加载审计日志：${message}</div>`;
     } else if (state.view === 'proxies') {
       proxyTableBody.innerHTML = `<tr><td class="loading error-state" colspan="5">无法加载代理池：${message}</td></tr>`;
+    } else if (state.view === 'capabilities') {
+      capabilitiesReady = false;
+      render();
+      document.querySelector('#capability-feedback').textContent = '无法读取功能设置：' + error.message;
+      document.querySelector('#capability-feedback').classList.add('error');
     }
     notify(error.message, true);
   }
@@ -1805,17 +1894,20 @@ proxyTableBody.addEventListener('click', event => {
 document.querySelector('#proxy-prev').addEventListener('click', () => {state.proxyPage -= 1; renderProxies();});
 document.querySelector('#proxy-next').addEventListener('click', () => {state.proxyPage += 1; renderProxies();});
 
-document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
-  state.view = button.dataset.view;
-  state.selected.clear();
-  tableWrap.scrollLeft = 0;
-  document.querySelectorAll('.tab').forEach(item => {
-    item.classList.toggle('active', item === button);
-    if (item === button) item.setAttribute('aria-current', 'page');
-    else item.removeAttribute('aria-current');
-  });
-  load();
-}));
+document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => navigateToView(button.dataset.view)));
+document.querySelector('#capability-search').addEventListener('input', renderCapabilities);
+document.querySelector('#capability-refresh').addEventListener('click', () => {if (!capabilityBusy) load();});
+document.querySelector('#capability-filters').addEventListener('click', event => {
+  const button = event.target.closest('[data-control-group]');
+  if (button) {capabilityGroup = button.dataset.controlGroup; renderCapabilities();}
+});
+capabilitiesSummary.addEventListener('change', event => {
+  if (event.target.matches('[data-control-key]')) changeCapability(event.target);
+});
+capabilitiesSummary.addEventListener('click', event => {
+  const button = event.target.closest('[data-open-feature]');
+  if (button && !button.disabled) openCapability(button.dataset.openFeature).catch(error => notify(error.message, true));
+});
 groupFilter.addEventListener('click', event => {
   const button = event.target.closest('[data-group-filter]');
   if (!button || button.disabled || !state.groupsReady || groupBusy) return;

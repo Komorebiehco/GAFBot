@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='morph.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='control-center.css') }}">
 </head>
 <body class="panel-body" data-csrf="{{ csrf_token }}">
   <header class="header">
@@ -272,7 +273,16 @@
           <button id="proxy-next" class="btn ghost icon-button" type="button" aria-label="下一页" title="下一页"><i data-lucide="chevron-right"></i></button>
         </div>
       </section>
-      <div id="capabilities-summary" class="capabilities-summary" hidden></div>
+      <div id="capabilities-summary" class="capabilities-summary" hidden>
+        <div class="control-toolbar">
+          <div class="control-counts" id="capability-counts"></div>
+          <label class="search-field"><i data-lucide="search" aria-hidden="true"></i><input id="capability-search" type="search" placeholder="搜索功能" aria-label="搜索功能"></label>
+          <button class="btn ghost icon-button" id="capability-refresh" type="button" title="刷新功能状态" aria-label="刷新功能状态"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <div id="capability-filters" class="control-filters" role="group" aria-label="功能分类"></div>
+        <p id="capability-feedback" class="control-feedback" role="status" aria-live="polite"></p>
+        <div id="capability-content"></div>
+      </div>
       <div id="audit-log" class="logbox" hidden></div>
       <div id="table-wrap" class="table-wrap">
         <table>

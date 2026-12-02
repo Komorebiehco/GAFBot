@@ -30,6 +30,10 @@ from proxy_pool import (
 from supabase_store import StoreError, store
 from proxy_maintenance import public_check_status
 from account_groups import GroupConflict, load_groups, update_groups
+from feature_controls import (
+    FeatureConflict, FeatureDisabled, load_features, feature_rows, update_feature,
+    require_features, request_features, settings_revision, settings_write_lock,
+)
 
 
 app = Flask(__name__)
@@ -103,6 +107,14 @@ def login_required(view):
             if request.path.startswith("/api/"):
                 return jsonify(error="Authentication required"), 401
             return redirect(url_for("login_page"))
+        if request.method in {"POST", "PATCH", "DELETE"}:
+            body = request.get_json(silent=True) if request.is_json else request.form.to_dict()
+            keys = request_features(request.endpoint, body)
+            if keys:
+                invalid = require_csrf()
+                if invalid:
+                    return invalid
+                require_features(store, *keys)
         return view(*args, **kwargs)
 
     return wrapped
@@ -125,9 +137,19 @@ def secure_headers(response):
         "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self'; "
         "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
     )
-    if request.path.startswith(("/getcode", "/auth", "/api/proxies", "/api/accounts/login", "/api/account-groups")):
+    if request.path.startswith(("/getcode", "/auth", "/api/")):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.errorhandler(FeatureDisabled)
+def handle_feature_disabled(error):
+    return jsonify(error=str(error), code="feature_disabled"), 403
+
+
+@app.errorhandler(FeatureConflict)
+def handle_feature_conflict(error):
+    return jsonify(error=str(error), code="settings_conflict"), 409
 
 
 @app.errorhandler(StoreError)
@@ -378,7 +400,8 @@ def _env_int(name, default, minimum=0, maximum=86400):
 @app.get("/api/capabilities")
 @login_required
 def capabilities_api():
-    settings = store.load_automation_settings()
+    settings = store.load_automation_settings(strict=True)
+    features = load_features(store)
     accounts = store.list_accounts()
     pending_retry = 0
     periodic_accounts = 0
@@ -389,31 +412,10 @@ def capabilities_api():
         detail = operation.get("detail") or {}
         if detail.get("source") == "telegram_batch" and operation.get("status") != "success":
             pending_retry += 1
-    feature_rows = [
-        ("account_login", "账号登录", "手机号登录和扫码登录", "bot"),
-        ("check_active", "账号筛活", "检查 Telegram 会话状态", "bot"),
-        ("change_2fa", "修改 2FA", "支持自动模式和手动模式", "bot + panel"),
-        ("merge_packs", "整合号包", "按顺序整合多个 ZIP 号包", "bot + panel"),
-        ("unpack_tool", "拆包工具", "将账号包拆分为目标格式", "bot + panel"),
-        ("bidirectional_test", "双向测试", "验证账号双向通信能力", "bot + panel"),
-        ("kick_devices", "踢其他设备", "单账号、批量及自动失败重试", "bot + panel"),
-        ("prevent_recovery", "防止找回", "生成新会话并替换旧会话", "bot + panel"),
-        ("privacy_config", "隐私配置", "账号隐私设置流程", "bot + panel"),
-        ("format_convert", "格式互转", "session 与 tdata 格式转换", "bot + panel"),
-        ("convert_api", "转 API", "生成可轮换的 API 访问链接", "bot + panel"),
-        ("check_ban", "号码筛 BAN", "检查号码限制状态", "bot + panel"),
-        ("check_material", "筛料能力", "检查账号资料能力", "bot + panel"),
-        ("clean_account", "清理账号", "清理账号数据流程", "bot + panel"),
-        ("destroy_session", "销毁会话", "销毁账号 session", "bot + panel"),
-        ("passkey", "Passkey 功能", "Passkey 注册初始化和处理", "bot + panel"),
-        ("regtime", "注册时间", "读取账号注册时间", "bot + panel"),
-        ("batch_import", "批量导入流水线", "ZIP 导入、2FA 和踢设备串行处理", "bot + panel"),
-        ("okpay_balance", "OKPay 余额", "通过账号查询币种余额", "panel"),
-        ("vip_management", "VIP 用户管理", "设置 Bot 用户 VIP / FREE 权限", "bot + panel"),
-        ("broadcast", "管理员广播", "向 Bot 用户发送广播", "bot + panel"),
-    ]
     return jsonify(
-        features=[{"key": key, "label": label, "detail": detail, "surface": surface, "enabled": True} for key, label, detail, surface in feature_rows],
+        features=feature_rows(features),
+        feature_revision=features["revision"],
+        automation_revision=settings_revision(settings),
         automation={
             "auto_api_rotation": settings.get("auto_api_rotation", False),
             "auto_kick_devices": settings.get("auto_kick_devices", False),
@@ -440,29 +442,49 @@ def capabilities_api():
     )
 
 
+@app.patch("/api/features/<key>")
+@login_required
+def update_feature_api(key):
+    invalid = require_csrf()
+    if invalid:
+        return invalid
+    try:
+        saved = update_feature(store, key, request.get_json(silent=True), current_admin())
+    except FeatureConflict:
+        raise
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(features=feature_rows(saved), feature_revision=saved["revision"])
+
+
 @app.patch("/api/automation/settings")
 @login_required
+@settings_write_lock()
 def update_automation_settings_api():
     invalid = require_csrf()
     if invalid:
         return invalid
     body = request.get_json(silent=True) or {}
-    current_settings = store.load_automation_settings()
+    if not isinstance(body, dict):
+        return jsonify(error="自动化设置格式无效"), 400
+    current_settings = store.load_automation_settings(strict=True)
+    if "revision" in body and body["revision"] != settings_revision(current_settings):
+        raise FeatureConflict("自动化设置已被更新，请刷新后重试")
     auto_api_rotation = body.get("auto_api_rotation", current_settings.get("auto_api_rotation", False))
     if not isinstance(auto_api_rotation, bool):
         return jsonify(error="API 自动轮换开关格式无效"), 400
     auto_kick_devices = body.get(
         "auto_kick_devices", current_settings.get("auto_kick_devices", False)
     )
-    enabled = body.get("auto_kick_retry")
+    enabled = body.get("auto_kick_retry", current_settings["auto_kick_retry"])
     auto_proxy_check = body.get(
         "auto_proxy_check", current_settings.get("auto_proxy_check", False)
     )
     periodic_kick_hours = body.get(
         "periodic_kick_hours", current_settings.get("periodic_kick_hours", 24)
     )
-    retry_hours = body.get("retry_hours")
-    scan_minutes = body.get("scan_interval_minutes")
+    retry_hours = body.get("retry_hours", current_settings["retry_hours"])
+    scan_minutes = body.get("scan_interval_minutes", current_settings["scan_interval_seconds"] // 60)
     proxy_check_interval_minutes = body.get(
         "proxy_check_interval_minutes",
         current_settings.get("proxy_check_interval_minutes", 30),
@@ -513,10 +535,14 @@ def update_automation_settings_api():
             },
             current_admin(),
         )
+        verified = store.load_automation_settings(strict=True)
+        if any(verified.get(key) != value for key, value in settings.items() if key != "updated_at"):
+            raise StoreError("保存结果未确认，请刷新核对后再操作")
     except StoreError as exc:
         return jsonify(error=str(exc)), 503
     return jsonify(
         ok=True,
+        automation_revision=settings_revision(verified),
         automation={
             "auto_api_rotation": settings.get("auto_api_rotation", False),
             "auto_kick_devices": settings.get("auto_kick_devices", False),
