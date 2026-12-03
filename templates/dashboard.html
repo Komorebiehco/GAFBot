@@ -113,6 +113,7 @@
               <option value="privacy">隐私配置</option>
               <option value="material">筛料能力</option>
               <option value="clean">清理账号</option>
+              <option value="join_group">统一加入群组</option>
               <option value="destroy">销毁会话</option>
               <option value="passkey_create">创建 Passkey</option>
               <option value="export_material">导出 Session/JSON</option>
@@ -220,6 +221,7 @@
               <option value="">选择批量操作</option>
               <option value="check">检查账号</option>
               <option value="set-group">移动到分组</option>
+              <option value="join-group">统一加入群组</option>
               <option value="two-fa">修改 2FA</option>
               <option value="kick">踢其他设备</option>
               <option value="periodic-kick-enable">开启周期踢设备</option>
@@ -345,6 +347,18 @@
         <label id="operation-new-field"><span>新 2FA</span><input id="operation-new-value" type="password" maxlength="256" autocomplete="new-password"></label>
       </div>
       <div class="dialog-actions"><button value="cancel" class="secondary-button" formnovalidate>取消</button><button value="confirm" class="btn danger">确认执行</button></div>
+    </form>
+  </dialog>
+  <dialog id="join-group-dialog" aria-labelledby="join-group-title">
+    <form method="dialog">
+      <h2 id="join-group-title">统一加入群组</h2>
+      <p id="join-group-summary" class="muted"></p>
+      <div class="dialog-fields">
+        <label><span>目标群组</span><input id="join-group-target" required maxlength="512" placeholder="@群用户名 / https://t.me/+邀请链接" autocomplete="off" spellcheck="false"></label>
+        <label><span>账号执行间隔（秒）</span><input id="join-group-interval" type="number" min="1" max="300" step="1" value="3" required></label>
+      </div>
+      <p class="muted">所选账号将加入同一个群组。需要审批时仅提交申请，不会发送群消息。</p>
+      <div class="dialog-actions"><button value="cancel" class="btn ghost" formnovalidate>取消</button><button value="confirm" class="btn primary command-button"><i data-lucide="users-round"></i><span>确认加入</span></button></div>
     </form>
   </dialog>
   <dialog id="note-dialog">

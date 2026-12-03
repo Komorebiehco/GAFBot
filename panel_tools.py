@@ -20,6 +20,7 @@ from supabase_store import StoreError, store
 
 
 ACCOUNT_TOOLS = {
+    "join_group",
     "bidirectional",
     "privacy",
     "material",
@@ -52,6 +53,7 @@ PHONE_LOGIN_PROXY_ATTEMPTS = 3
 JOBS = {}
 JOBS_LOCK = threading.Lock()
 ACTIVE_CLEANUP_ACCOUNTS = set()
+ACTIVE_JOIN_ACCOUNTS = set()
 LOGIN_CHALLENGES = {}
 LOGIN_CHALLENGES_LOCK = threading.Lock()
 LOGIN_CHALLENGE_TTL_SECONDS = 10 * 60
@@ -123,7 +125,9 @@ def _append_result(job_id, item):
             return
         result = job["result"]
         result["results"].append(item)
-        if item.get("ok"):
+        if (item.get("detail") or {}).get("join_status") == "pending_approval":
+            result["pending"] = result.get("pending", 0) + 1
+        elif item.get("ok"):
             result["succeeded"] += 1
         else:
             result["failed"] += 1
@@ -172,6 +176,18 @@ def start_account_job(actor, tool, account_ids, options):
         raise ValueError("请选择 1 到 100 个账号")
     if tool in DESTRUCTIVE_ACCOUNT_TOOLS and options.get("confirmed") is not True:
         raise ValueError("请确认高影响操作")
+    if tool == "join_group":
+        from account_join import parse_group_target
+        if options.get("confirmed") is not True:
+            raise ValueError("请确认所选账号加入目标群组")
+        parse_group_target(options.get("target"))
+        interval = options.get("interval_seconds", 3)
+        if type(interval) is not int or not 1 <= interval <= 300:
+            raise ValueError("入群间隔须为 1 到 300 秒的整数")
+        with JOBS_LOCK:
+            if ACTIVE_JOIN_ACCOUNTS.intersection(account_ids):
+                raise ValueError("所选账号已有入群任务正在运行，请等待完成")
+            ACTIVE_JOIN_ACCOUNTS.update(account_ids)
     if tool == "clean":
         if options.get("clean_type", "all") not in {"account_data", "chats", "contacts", "passkeys", "all"}:
             raise ValueError("清理类型无效")
@@ -188,6 +204,9 @@ def start_account_job(actor, tool, account_ids, options):
             name=f"panel-account-tool-{job_id[:6]}",
         ).start()
     except Exception:
+        if tool == "join_group":
+            with JOBS_LOCK:
+                ACTIVE_JOIN_ACCOUNTS.difference_update(account_ids)
         if tool == "clean":
             with JOBS_LOCK:
                 ACTIVE_CLEANUP_ACCOUNTS.difference_update(account_ids)
@@ -1205,7 +1224,49 @@ async def _clean_account(session_path, config, clean_type, progress=None):
         await client.disconnect()
 
 
+async def _join_account_group(session_path, config, target):
+    from opentele.api import API
+    from opentele.tl import TelegramClient
+    from account_join import join_group, outcome
+
+    api_id, api_hash = _api_credentials(config)
+    official_api = API.TelegramDesktop.Generate()
+    official_api.api_id, official_api.api_hash = api_id, api_hash
+    for key in ("device_model", "app_version", "system_lang_code", "system_version", "lang_pack"):
+        if config.get(key):
+            setattr(official_api, key, config[key])
+    candidates = _login_proxy_candidates()
+    for index, proxy in enumerate(candidates):
+        client = TelegramClient(
+            session_path, api=official_api, proxy=proxy, receive_updates=False,
+            timeout=10, connection_retries=1, request_retries=0, flood_sleep_threshold=0,
+            auto_reconnect=False,
+        )
+        try:
+            try:
+                await asyncio.wait_for(client.connect(), 15)
+                authorized = await asyncio.wait_for(client.is_user_authorized(), 10)
+            except Exception as exc:
+                if not _is_login_connection_error(exc):
+                    return outcome("failed", f"会话校验失败（{type(exc).__name__}），未执行入群")
+                if index + 1 == len(candidates):
+                    return outcome("connection_failed", f"连接 Telegram 失败，已尝试 {len(candidates)} 条路径，未执行入群")
+                continue
+            if not authorized:
+                return outcome("session_invalid", "Session 无效，未执行入群")
+            # Connection fallback ends before the first join request; never replay it.
+            return await join_group(client, target)
+        finally:
+            try:
+                await asyncio.wait_for(client.disconnect(), 10)
+            except Exception:
+                pass
+
+
 async def _run_account_tool(tool, account_id, options, artifact_dir, progress=None):
+    if tool == "join_group":
+        from feature_controls import require_features
+        require_features(store, "join_group")
     with store.materialize_account(account_id) as (row, session_path, json_path):
         if tool == "export_material":
             stem = _safe_account_stem(account_id)
@@ -1213,6 +1274,8 @@ async def _run_account_tool(tool, account_id, options, artifact_dir, progress=No
             shutil.copy2(json_path, artifact_dir / f"{stem}.json")
             return True, "最新 Session 已加入导出包", {}
         config = row["config"]
+        if tool == "join_group":
+            return await _join_account_group(session_path, config, options["target"])
         api_id, api_hash = _api_credentials(config)
         if tool == "bidirectional":
             from shuangxiang import process_session
@@ -1291,7 +1354,9 @@ def _run_account_job(job_id, actor, tool, account_ids, options):
         with tempfile.TemporaryDirectory(prefix="gafbot-account-tool-") as tmp:
             artifact_dir = Path(tmp) / "artifacts"
             artifact_dir.mkdir()
-            for account_id in account_ids:
+            for index, account_id in enumerate(account_ids):
+                if tool == "join_group" and index:
+                    time.sleep(options.get("interval_seconds", 3))
                 try:
                     if tool == "clean":
                         def report_cleanup(summary):
@@ -1339,6 +1404,9 @@ def _run_account_job(job_id, actor, tool, account_ids, options):
     except Exception as exc:
         _update_job(job_id, status="failed", error=f"任务失败：{type(exc).__name__}")
     finally:
+        if tool == "join_group":
+            with JOBS_LOCK:
+                ACTIVE_JOIN_ACCOUNTS.difference_update(account_ids)
         if tool == "clean":
             with JOBS_LOCK:
                 ACTIVE_CLEANUP_ACCOUNTS.difference_update(account_ids)

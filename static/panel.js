@@ -39,6 +39,7 @@ const proxySampleButton = document.querySelector('#proxy-sample-test');
 const proxyClearButton = document.querySelector('#proxy-clear-all');
 let proxyClearing = false;
 let cleanupBusy = false;
+let joinBusy = false;
 const proxyTestResult = document.querySelector('#proxy-test-result');
 const proxySearch = document.querySelector('#proxy-search');
 const proxyPageInfo = document.querySelector('#proxy-page-info');
@@ -315,8 +316,8 @@ function updateBatchControls(rows = accountRows()) {
     selectAll.disabled = state.batchRunning || visibleIds.length === 0;
   }
   selectedCount.textContent = state.batchRunning ? selectedCount.textContent : `已选 ${state.selected.size}`;
-  batchAction.disabled = state.batchRunning || cleanupBusy || groupBusy;
-  batchButton.disabled = state.batchRunning || cleanupBusy || groupBusy || state.selected.size === 0 || !batchAction.value || (batchAction.value === 'set-group' && !state.groupsReady);
+  batchAction.disabled = state.batchRunning || cleanupBusy || joinBusy || groupBusy;
+  batchButton.disabled = state.batchRunning || cleanupBusy || joinBusy || groupBusy || state.selected.size === 0 || !batchAction.value || (batchAction.value === 'set-group' && !state.groupsReady);
   checkAllButton.disabled = state.batchRunning || state.accounts.length === 0;
   document.querySelectorAll('[data-action="clean-account"]').forEach(button => { button.disabled = cleanupBusy; });
 }
@@ -558,7 +559,7 @@ async function openCapability(key) {
   if (key === 'check_active') {await navigateToView('accounts'); checkAllButton.focus(); return;}
   if (key === 'vip_management') {await navigateToView('users'); return;}
   await navigateToView('tools');
-  const account = {change_2fa:'two_fa',kick_devices:'kick',prevent_recovery:'prevent_recovery',privacy_config:'privacy',convert_api:'current_api',bidirectional_test:'bidirectional',check_material:'material',clean_account:'clean',destroy_session:'destroy',passkey:'passkey_create',okpay_balance:'okpay',export_session:'export_material'}[key];
+  const account = {join_group:'join_group',change_2fa:'two_fa',kick_devices:'kick',prevent_recovery:'prevent_recovery',privacy_config:'privacy',convert_api:'current_api',bidirectional_test:'bidirectional',check_material:'material',clean_account:'clean',destroy_session:'destroy',passkey:'passkey_create',okpay_balance:'okpay',export_session:'export_material'}[key];
   const file = {merge_packs:'merge',unpack_tool:'unpack',format_convert:'session_to_tdata',check_ban:'check_ban',regtime:'regtime'}[key];
   let target;
   if (account) {target = document.querySelector('#account-tool'); target.value = account; updateAccountToolOptions();}
@@ -668,7 +669,7 @@ function renderToolAccounts() {
     const id = String(item.id);
     return `<label class="tool-account-option"><input class="tool-account-checkbox" type="checkbox" value="${escapeHtml(id)}" ${state.toolSelected.has(id) ? 'checked' : ''}><span><strong>${escapeHtml(item.phone || item.display_phone || id)}${item.premium === true ? ' <em>会员</em>' : ''}</strong><small>${escapeHtml(item.note || id)}</small></span></label>`;
   }).join('') : '<div class="empty-state">暂无可操作账号</div>';
-  document.querySelector('#run-account-tool').disabled = state.toolRunning || cleanupBusy || state.toolSelected.size === 0;
+  document.querySelector('#run-account-tool').disabled = state.toolRunning || cleanupBusy || joinBusy || state.toolSelected.size === 0;
 }
 
 function renderFileAccounts() {
@@ -1047,6 +1048,40 @@ async function confirmAction(title, copy) {
   return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {once: true}));
 }
 
+async function joinAccountsToGroup(ids) {
+  if (joinBusy || state.batchRunning || state.toolRunning || cleanupBusy) return;
+  if (!ids.length || ids.length > 100) return notify('请选择 1 到 100 个账号', true);
+  const dialog = document.querySelector('#join-group-dialog');
+  const target = document.querySelector('#join-group-target');
+  const interval = document.querySelector('#join-group-interval');
+  joinBusy = true;
+  updateBatchControls();
+  renderToolAccounts();
+  try {
+    target.value = '';
+    interval.value = '3';
+    dialog.returnValue = '';
+    document.querySelector('#join-group-summary').textContent = `已选择 ${ids.length} 个账号`;
+    dialog.showModal();
+    target.focus();
+    refreshIcons();
+    const confirmed = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {once: true}));
+    if (!confirmed) return;
+    const options = {target: target.value.trim(), interval_seconds: Number(interval.value), confirmed: true};
+    if (!options.target) return notify('请输入目标群组', true);
+    const created = await api('/api/tools/account-jobs', {method: 'POST', body: JSON.stringify({tool: 'join_group', account_ids: ids, options})});
+    const job = await pollToolJob(created.job_id, 1800);
+    const result = job.result || {};
+    notify(job.status === 'failed' ? (job.error || '入群任务中断') : `入群处理结束：已加入或已是成员 ${result.succeeded || 0}，待审批 ${result.pending || 0}，失败 ${result.failed || 0}`, job.status === 'failed' || result.failed > 0);
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    joinBusy = false;
+    updateBatchControls();
+    renderToolAccounts();
+  }
+}
+
 async function operationInput(action, target) {
   const dialog = document.querySelector('#operation-dialog');
   const oldField = document.querySelector('#operation-old-field');
@@ -1101,7 +1136,12 @@ async function openCurrentApi(id) {
 async function runBatchOperation() {
   const ids = [...state.selected];
   const action = batchAction.value;
-  if (!ids.length || !action || state.batchRunning || cleanupBusy) return;
+  if (!ids.length || !action || state.batchRunning || cleanupBusy || joinBusy) return;
+
+  if (action === 'join-group') {
+    await joinAccountsToGroup(ids);
+    return;
+  }
 
   if (action === 'set-group') {
     await openGroupAssignment(ids);
@@ -1365,7 +1405,7 @@ function cleanupConfirmation(ids) {
 }
 
 async function cleanAccounts(ids) {
-  if (cleanupBusy || state.batchRunning || state.toolRunning) return notify('请等待当前账号任务完成', true);
+  if (cleanupBusy || joinBusy || state.batchRunning || state.toolRunning) return notify('请等待当前账号任务完成', true);
   if (!ids.length || ids.length > 100) return notify('请选择 1 到 100 个账号', true);
   cleanupBusy = true;
   updateBatchControls();
@@ -1403,13 +1443,15 @@ function renderToolJob(job) {
   const labels = {processing: '处理中', complete: '已完成', failed: '失败'};
   const result = job.result || {};
   const incomplete = Number(result.failed || 0) > 0;
-  stateBadge.textContent = status === 'complete' && incomplete ? '有未完成项目' : (labels[status] || status);
-  stateBadge.className = `badge ${status === 'failed' || incomplete ? 'fail' : status === 'complete' ? 'ok' : 'pending'}`;
+  const pending = Number(result.pending || 0);
+  stateBadge.textContent = status === 'complete' && incomplete ? '有未完成项目' : status === 'complete' && pending ? '有待审批账号' : (labels[status] || status);
+  stateBadge.className = `badge ${status === 'failed' || incomplete ? 'fail' : status === 'complete' && !pending ? 'ok' : 'pending'}`;
   const rows = result.results || [];
   const progress = job.progress || {};
   let summary = status === 'processing'
     ? `进度 ${progress.completed || 0}/${progress.total || result.total || 0}`
     : `成功 ${result.succeeded || 0}，失败 ${result.failed || 0}`;
+  if (job.tool === 'join_group') summary += `；等待审批 ${pending}`;
   if (status === 'processing' && progress.cleanup) {
     const current = progress.cleanup;
     summary += `；${current.account_id}：${current.stage}（${current.completed}/${current.total}）`;
@@ -1419,7 +1461,12 @@ function renderToolJob(job) {
     : '';
   document.querySelector(workspaceMode ? '#workspace-job-body' : '#tool-job-body').innerHTML = `<div class="tool-job-summary"><strong>${escapeHtml(summary)}</strong>${download}</div>
     ${job.error ? `<div class="tool-job-error">${escapeHtml(job.error)}</div>` : ''}
-    <div class="tool-result-list">${rows.map(item => `<div class="tool-result-row ${item.ok ? 'success' : 'failed'}"><span>${escapeHtml(item.label || item.account_id || '任务')}</span><strong>${item.ok ? '成功' : '未完成'}</strong><small>${escapeHtml(item.message || '')}</small>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">打开 API</a>` : ''}${cleanupResultDetails(item)}</div>`).join('')}</div>`;
+    <div class="tool-result-list">${rows.map(item => {
+      const approval = item.detail?.join_status === 'pending_approval';
+      const account = state.accounts.find(account => String(account.id) === String(item.account_id));
+      const label = job.tool === 'join_group' ? (account?.phone || account?.display_phone || item.label) : item.label;
+      return `<div class="tool-result-row ${approval ? 'pending' : item.ok ? 'success' : 'failed'}"><span>${escapeHtml(label || item.account_id || '任务')}</span><strong>${approval ? '待审批' : item.ok ? '成功' : '未完成'}</strong><small>${escapeHtml(item.message || '')}${item.detail?.group_title ? ` · ${escapeHtml(item.detail.group_title)}` : ''}</small>${item.url ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener">打开 API</a>` : ''}${cleanupResultDetails(item)}</div>`;
+    }).join('')}</div>`;
   refreshIcons();
 }
 
@@ -1626,10 +1673,14 @@ async function runExistingAccountTool(tool, accountIds) {
 }
 
 async function runAccountTool() {
-  if (state.toolRunning || cleanupBusy) return;
+  if (state.toolRunning || cleanupBusy || joinBusy) return;
   const tool = document.querySelector('#account-tool').value;
   const accountIds = [...state.toolSelected];
   if (!accountIds.length) return notify('请选择账号', true);
+  if (tool === 'join_group') {
+    await joinAccountsToGroup(accountIds);
+    return;
+  }
   if (tool === 'clean' && document.querySelector('#clean-type').value === 'account_data') {
     await cleanAccounts(accountIds);
     return;
@@ -1996,6 +2047,20 @@ automationDialog.addEventListener('click', event => {
   if (dismiss && !saveAutomation.disabled) automationDialog.close('cancel');
 });
 automationForm.addEventListener('submit', submitAutomationSettings);
+const joinGroupDialog = document.querySelector('#join-group-dialog');
+let joinBackdropPress = false;
+function isJoinBackdrop(event) {
+  const rect = joinGroupDialog.getBoundingClientRect();
+  return event.target === joinGroupDialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
+}
+joinGroupDialog.addEventListener('pointerdown', event => {joinBackdropPress = isJoinBackdrop(event);});
+joinGroupDialog.addEventListener('pointercancel', () => {joinBackdropPress = false;});
+joinGroupDialog.addEventListener('close', () => {joinBackdropPress = false;});
+joinGroupDialog.addEventListener('click', event => {
+  const dismiss = joinBackdropPress && isJoinBackdrop(event);
+  joinBackdropPress = false;
+  if (dismiss) joinGroupDialog.close('cancel');
+});
 document.querySelector('#refresh').addEventListener('click', load);
 document.querySelector('#workspace-refresh').addEventListener('click', load);
 document.querySelector('#copy-link').addEventListener('click', async () => {await navigator.clipboard.writeText(document.querySelector('#new-link').value); notify('链接已复制');});

@@ -21,6 +21,7 @@ FEATURES = [
     ("privacy_config", "隐私配置", "管理手机号及资料可见性", "bot + panel", "eye-off", "security"),
     ("convert_api", "转 API", "生成与更新接码链接", "bot + panel", "link", "accounts"),
     ("batch_import", "导入账号", "ZIP 号包与手机号批量导入", "bot + panel", "import", "accounts"),
+    ("join_group", "统一加入群组", "所选账号加入同一个群组", "panel", "users-round", "accounts"),
     ("export_session", "导出 Session/JSON", "导出账号库中的当前会话", "panel", "download", "files"),
     ("merge_packs", "整合号包", "合并多个 ZIP 号包", "bot + panel", "combine", "files"),
     ("unpack_tool", "拆包工具", "按数量拆分账号包", "bot + panel", "split", "files"),
@@ -38,6 +39,7 @@ FEATURES = [
 ]
 LABELS = {row[0]: row[1] for row in FEATURES}
 TOOL_FEATURES = {
+    "join_group": "join_group",
     "bidirectional": "bidirectional_test", "privacy": "privacy_config", "material": "check_material",
     "clean": "clean_account", "destroy": "destroy_session", "passkey_create": "passkey",
     "export_material": "export_session", "merge": "merge_packs", "unpack": "unpack_tool",
